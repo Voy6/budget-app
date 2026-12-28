@@ -74,6 +74,19 @@ async function openVault(secret,slot){const k=await sub.importKey('raw',await pa
   return{k,data:normalise(JSON.parse(tdc.decode(await unseal(k,V))))}}
 function newKey(){const A='ABCDEFGHJKMNPQRSTVWXYZ23456789',o=[];while(o.length<25){const b=rnd(1)[0];if(b<240)o.push(A[b%30])}return o.join('').match(/.{5}/g).join('-')}
 
+/* ---------- Face ID: a passkey on this phone gives a secret (WebAuthn PRF) that wraps the same data key ---------- */
+let fidOK=false,fidRaw=null;
+const fidReady=(async()=>{try{fidOK=!!sub&&self===top&&location.protocol!=='file:'&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()}catch{}})();
+const fidName=/iPhone/.test(navigator.userAgent)?'Face ID':'Face ID or fingerprint';
+async function fidKey(prf){const k=await sub.importKey('raw',prf,'HKDF',false,['deriveKey']);return sub.deriveKey({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(32),info:te.encode('budget-tracker-unlock')},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function fidAsk(id,salt){pickUntil=Date.now()+7e4;const c=await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:'public-key',id}],userVerification:'required',timeout:6e4,extensions:{prf:{eval:{first:salt}}}}});
+  pickUntil=0;const x=c.getClientExtensionResults().prf?.results?.first;if(!x)throw Error('prf');return x}
+async function fidMake(){const salt=rnd(32);pickUntil=Date.now()+7e4;
+  const c=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:'Budget Tracker'},user:{id:rnd(16),name:'Budget Tracker',displayName:'Budget Tracker'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'preferred',userVerification:'required'},timeout:6e4,extensions:{prf:{eval:{first:salt}}}}});
+  pickUntil=0;const x=c.getClientExtensionResults().prf;if(!x?.enabled&&!x?.results?.first)throw Error('prf');return{id:new Uint8Array(c.rawId),salt,prf:x.results?.first}}
+async function fidFinish(o,prf){const w=await seal(await fidKey(prf),fidRaw);fidRaw=null;V.fid={id:b64(o.id),s:b64(o.salt),...w};save();await q;lkOff();render();toast(fidName+' is on. Your passcode still works too.')}
+const fidErr=e=>e?.message==='prf'?`This device cannot unlock encrypted records with ${fidName}. It needs iOS 18 or later, with the passkey saved in Apple Passwords. Your passcode still works.`:`${fidName} was cancelled. Try again, or use your passcode.`;
+
 /* ---------- storage ---------- */
 const get=k=>{try{return localStorage.getItem(k)}catch{return null}},del=k=>{try{localStorage.removeItem(k)}catch{}};
 let seen=get(K2);
@@ -195,7 +208,7 @@ function wm(){
   const old=ymd(new Date(Date.now()-30*864e5)),ck=(ok,a,b)=>h`<div class="li"><span class="ic">${ok?'✅':'⚠️'}</span><span class="g">${ok?a:b}</span></div>`;
   return h`<div class="card"><h2>🛡️ Watchman</h2><p>“Except the LORD keep the city, the watchman waketh but in vain.” (Psalm 127:1)</p>
 ${ck(V,'Your records are encrypted on this device','Your records are readable by anyone who can use this browser')}${ck(V,'A recovery key can get you back in','No recovery key yet. It comes with the passcode')}${ck(S.lastBackup>old,`Last backup ${S.lastBackup?dfmt(S.lastBackup,{day:'numeric',month:'long',year:'numeric'}):''}`,S.lastBackup?'Your last backup is over 30 days old':'You have never made a backup')}${broken?ck(false,'','This browser is refusing to save. Make a backup now'):''}</div>
-<div class="card"><h2>Passcode</h2>${!sub?h`<p>This browser cannot encrypt here. Open the app over https to use a passcode.</p>`:V?h`<p>AES-256 encryption is on. Your records unlock only with your passcode or recovery key.</p><label class="f">Lock after I leave the app<select id="la">${opts([['0','Immediately'],['60','1 minute'],['300','5 minutes']],String(S.lockAfter))}</select></label><div class="row">${btn('lock','Lock now')}${btn('chg','Change')}${btn('off','Turn off','danger')}</div>`:h`<p>Encrypts everything on this device. A longer passphrase protects you best. Six digits is enough to stop someone who picks up your phone.</p>${btn('setup','Set a passcode','pri')}`}</div>
+<div class="card"><h2>Passcode</h2>${!sub?h`<p>This browser cannot encrypt here. Open the app over https to use a passcode.</p>`:V?h`<p>AES-256 encryption is on. Your records unlock only with your passcode or recovery key.</p><label class="f">Lock after I leave the app<select id="la">${opts([['0','Immediately'],['60','1 minute'],['300','5 minutes']],String(S.lockAfter))}</select></label><div class="row">${btn('lock','Lock now')}${btn('chg','Change')}${btn('off','Turn off','danger')}</div>${fidOK?V.fid?btn('fidOff',`Turn off ${fidName}`):btn('fidOn',`Unlock with ${fidName}`,'pri'):''}<p>In Bitwarden, save a login for this site with the username Budget Tracker, your passcode as the password, and the recovery key in a hidden field.</p>`:h`<p>Encrypts everything on this device. A longer passphrase protects you best. Six digits is enough to stop someone who picks up your phone.</p>${btn('setup','Set a passcode','pri')}`}</div>
 <div class="card"><h2>Back up</h2><p>Give the backup its own password, then keep the file anywhere you like. Without a password, anyone who opens the file can read your finances.</p><input id="bp" type="password" autocomplete="new-password" placeholder="Backup password (12+ characters)" aria-label="Backup password"><label class="chk"><input id="bpl" type="checkbox">Make it without a password</label><div class="row">${btn('dl','Download')}${btn('copy','Copy')}</div><textarea id="bk" rows="3" readonly hidden aria-label="Backup text"></textarea>${btn('csv','Export entries as a spreadsheet (CSV)')}</div>
 <div class="card"><h2>Restore</h2><p>Choose a backup file, or paste one. You will see what is inside before anything changes. Older backups work too.</p><input id="rf" type="file" accept=".json,.txt,application/json,text/plain" aria-label="Backup file"><textarea id="rb" rows="3" placeholder="Or paste a backup here" aria-label="Paste backup"></textarea><input id="rp" type="password" autocomplete="off" placeholder="Backup password, if it has one" aria-label="Backup password for restore">${btn('read','Check this backup','pri')}<div id="ri">${pending?preview():''}</div></div>
 <div class="card"><h2>Erase everything</h2><p>Deletes every record in this browser. Only a backup can bring them back.</p><div class="row"><input id="rs" placeholder="Type RESET" aria-label="Type RESET to confirm" autocomplete="off">${btn('erase','Erase','danger fit')}</div></div>`}
@@ -268,7 +281,7 @@ async function readBackup(){
 
 /* ---------- lock screens ---------- */
 const inert=on=>{for(const i of['app','fab','tabs'])$(i).inert=on};
-const lk=(s)=>{inert(true);$('lk').innerHTML=s;$('lk').hidden=false;document.body.style.overflow='hidden';$('lk').querySelector('input:not([type=checkbox])')?.focus()};
+const lk=(s,quiet)=>{inert(true);$('lk').innerHTML=s;$('lk').hidden=false;document.body.style.overflow='hidden';if(!quiet)$('lk').querySelector('input:not([type=checkbox]):not(.who)')?.focus()};
 const lkOff=()=>{inert(false);$('lk').hidden=true;$('lk').innerHTML='';document.body.style.overflow='';document.body.classList.remove('veil')};
 const err=m=>{const e=$('lk').querySelector('.err');if(e)e.textContent=m};
 const head=(e,t,p)=>h`<div style="font-size:40px" aria-hidden="true">${e}</div><h1>${t}</h1><p>${p}</p>`;
@@ -277,11 +290,12 @@ const waiting=()=>{const s=Math.ceil((Math.min(tries().u,Date.now()+36e5)-Date.n
 const failed=m=>{const n=tries().n+1;try{localStorage.setItem(KT,JSON.stringify({n,u:n>=5?Date.now()+Math.min(36e5,3e4*2**(n-5)):0}))}catch{}err(m)};
 const pw=(id,l,ac,num)=>h`<label class="f">${l}<input id="${id}" type="password" autocomplete="${ac}"${num?h` inputmode="numeric"`:''}></label>`;
 function lock(){if(!V||locked)return;locked=true;S=blank();key=null;undo=null;pending=null;query='';if($('sheet').open)closeSheet();$('v').innerHTML='';$('toast').hidden=true;unlockUI()}
-function unlockUI(){lk(h`<form data-f="unlock">${head('🔒','Budget Tracker','Enter your passcode to unlock your records.')}${pw('pc','Passcode','current-password',V.num)}<p class="err" role="alert"></p><button class="pri">Unlock</button>${btn('recover','Forgot it?','link')}</form>`)}
-function recoverUI(){lk(h`<form data-f="recover">${head('🗝️','Use your recovery key','Paste the key you saved when you set the passcode. You will then choose a new passcode.')}${pw('rk','Recovery key','off')}<p class="err" role="alert"></p><button class="pri">Unlock</button>${btn('unlockUI','Back','link')}</form>${eraseBox('Nobody can open these records without the passcode or the recovery key. If both are gone, erase and restore from a backup.')}`)}
+const who=h`<input class="who" type="text" name="username" autocomplete="username" value="Budget Tracker" readonly tabindex="-1" aria-hidden="true">`;
+function unlockUI(){const fid=V.fid&&fidOK;lk(h`<form data-f="unlock">${head('🔒','Budget Tracker','Unlock your records.')}${fid?h`<button type="button" class="pri" data-act="fid">Unlock with ${fidName}</button><p>or use your passcode</p>`:''}${who}${pw('pc','Passcode','current-password',V.num)}<p class="err" role="alert"></p><button class="${fid?'':'pri'}">Unlock</button>${btn('recover','Forgot it?','link')}</form>`,fid)}
+function recoverUI(){lk(h`<form data-f="recover">${head('🗝️','Use your recovery key','Paste the key you saved when you set the passcode. You will then choose a new passcode.')}${who}${pw('rk','Recovery key','current-password')}<p class="err" role="alert"></p><button class="pri">Unlock</button>${btn('unlockUI','Back','link')}</form>${eraseBox('Nobody can open these records without the passcode or the recovery key. If both are gone, erase and restore from a backup.')}`)}
 const eraseBox=p=>h`<form data-f="reset" style="margin-top:28px"><p>${p}</p><input id="rz" placeholder="Type RESET to confirm" aria-label="Type RESET to confirm" autocomplete="off"><button class="danger">Erase this device’s records</button></form>`;
-function setupUI(why,exit){lk(h`<form data-f="setup">${head('🛡️','Choose a passcode',why)}${pw('p1','Passcode (6 or more characters)','new-password')}${pw('p2','Type it again','new-password')}<label class="f">Recovery key<input id="key" autocomplete="off" spellcheck="false" value="${newKey()}"></label><p>Save this key in Bitwarden. It is the only way back in if you forget the passcode, and it is shown once. You can paste your own from Keysmith instead (16 or more characters).</p>${btn('copyKey','Copy recovery key')}<label class="chk"><input id="ok" type="checkbox">I have saved the recovery key</label><p class="err" role="alert"></p><button class="pri">Encrypt my records</button>${exit?btn(exit[0],exit[1],'link'):''}</form>`)}
-function askUI(next){lk(h`<form data-f="ask" data-next="${next}">${head('🔒','Confirm it is you',next==='off'?'Turning the passcode off stores your records unencrypted.':'Enter your current passcode first.')}${pw('pc','Current passcode','current-password',V.num)}<p class="err" role="alert"></p><button class="pri">Continue</button>${btn('lkOff','Cancel','link')}</form>`)}
+function setupUI(why,exit){lk(h`<form data-f="setup">${head('🛡️','Choose a passcode',why)}${who}${pw('p1','Passcode (6 or more characters)','new-password')}${pw('p2','Type it again','new-password')}<label class="f">Recovery key<input id="key" autocomplete="off" spellcheck="false" value="${newKey()}"></label><p>Save this key in Bitwarden. It is the only way back in if you forget the passcode, and it is shown once. You can paste your own from Keysmith instead (16 or more characters).</p>${btn('copyKey','Copy recovery key')}<label class="chk"><input id="ok" type="checkbox">I have saved the recovery key</label><p class="err" role="alert"></p><button class="pri">Encrypt my records</button>${exit?btn(exit[0],exit[1],'link'):''}</form>`)}
+function askUI(next){lk(h`<form data-f="ask" data-next="${next}">${head('🔒','Confirm it is you',next==='off'?'Turning the passcode off stores your records unencrypted.':next==='fid'?'Enter your passcode once to turn on '+fidName+'.':'Enter your current passcode first.')}${who}${pw('pc','Current passcode','current-password',V.num)}<p class="err" role="alert"></p><button class="pri">Continue</button>${btn('lkOff','Cancel','link')}</form>`)}
 async function finishUnlock(r){key=r.k;S=r.data;locked=false;del(KT);if(genRec())save();lkOff();render()}
 function eraseAll(){for(const k of[K1,K2,KT,KBAD])del(k);V=null;key=null;S=blank();locked=false;legacy=null;undo=null;pending=null;mon=thisMon();tab='ov';lkOff();render();toast('All records erased')}
 
@@ -292,15 +306,18 @@ function legacyUI(){lk(h`<form data-f="legacy">${head('🔒','Budget Tracker','E
 function legacyForgotUI(){lk(h`<form data-f="legacyRec">${head('🗝️','Forgot your PIN?',legacy.rp||legacy.rq?'Use either recovery method you set up.':'No recovery method was set for this PIN.')}${legacy.rp?pw('lp','Recovery password','off'):''}${legacy.rq?h`<label class="f">${legacy.rq}<input id="lq" autocomplete="off"></label>`:''}<p class="err" role="alert"></p>${legacy.rp||legacy.rq?h`<button class="pri">Unlock</button>`:''}${btn('legacyUI','Back','link')}</form>${eraseBox('Last resort: erase this device’s records, then restore from a backup.')}`)}
 function legacyOpen(){S=normalise(legacy);del(KT);setupUI('Your old PIN hid the screen but left your records readable in the browser. A new passcode encrypts them.',['legacySkip','Continue without a passcode'])}
 
+let fidNew=null;
 const FORMS={
+  async fid2(){try{await fidFinish(fidNew,await fidAsk(fidNew.id,fidNew.salt))}catch(e){pickUntil=0;err(fidErr(e))}},
   async unlock(){if(waiting())return;const p=val('pc');if(!p)return;err('Unlocking…');try{await finishUnlock(await openVault(p,'pw'))}catch{failed('That passcode is not right.')}},
   async recover(){err('Unlocking…');try{const r=await openVault(val('rk').trim(),'rk');await finishUnlock(r);setupUI('You are back in. Choose a new passcode. Your old one still works until you do.',['lkOff','Keep my old passcode'])}catch{err('That key does not match.')}},
-  async ask(fm){if(waiting())return;err('Checking…');try{await passUnseal(val('pc'),V.pw)}catch{return failed('That passcode is not right.')}del(KT);
+  async ask(fm){if(waiting())return;err('Checking…');let got;try{got=await passUnseal(val('pc'),V.pw)}catch{return failed('That passcode is not right.')}del(KT);
+    if(fm.dataset.next==='fid'){err('');let o;try{o=await fidMake();fidRaw=got;if(o.prf)await fidFinish(o,o.prf);else{fidNew=o;lk(h`<form data-f="fid2">${head('🔓','One more look',`Confirm with ${fidName} to finish.`)}<p class="err" role="alert"></p><button class="pri">Continue</button>${btn('lkOff','Cancel','link')}</form>`)}}catch(e){pickUntil=0;fidRaw=null;err(fidErr(e))}return}
     if(fm.dataset.next==='off'){await q;V=null;key=null;save();lkOff();render();toast('Passcode off. Records are no longer encrypted.')}else setupUI('This replaces your old passcode and your old recovery key.',['lkOff','Cancel'])},
   async setup(){const a=val('p1'),k=val('key').trim();if(a.length<6)return err('Use 6 or more characters.');if(a!==val('p2'))return err('The two passcodes do not match.');if(k.length<16)return err('The recovery key needs 16 or more characters.');if(k===a)return err('Make the recovery key different from the passcode.');if(!$('ok').checked)return err('Save the recovery key, then tick the box.');
-    err('Encrypting…');const n=await makeVault(a,k);await q;V=n.meta;key=n.key;locked=false;genRec();save();await q;
+    err('Encrypting…');const had=V?.fid,n=await makeVault(a,k);await q;V=n.meta;key=n.key;locked=false;genRec();save();await q;
     if(broken||!JSON.parse(get(K2)||'{}').c)return err('This browser would not save. Nothing was changed.');
-    del(K1);del(KBAD);legacy=null;undo=null;lkOff();render();toast('Your records are now encrypted')},
+    del(K1);del(KBAD);legacy=null;undo=null;lkOff();render();toast(had?`Passcode changed. Turn ${fidName} on again in Watchman.`:'Your records are now encrypted')},
   async legacy(){if(waiting())return;if(await oldHash(val('pc'))===legacy.pin)legacyOpen();else failed('That PIN is not right.')},
   async legacyRec(){if(waiting())return;const p=val('lp').trim(),a=val('lq').trim().toLowerCase().replace(/\s+/g,' ');if(p&&await oldHash('rp:'+p)===legacy.rp||a&&await oldHash('ra:'+a)===legacy.ra)legacyOpen();else failed('That does not match.')},
   reset(){if(val('rz').trim().toUpperCase()==='RESET')eraseAll();else{$('rz').value='';$('rz').placeholder='Type RESET exactly'}}
@@ -335,7 +352,9 @@ const ACT={
   addDebt(){const a=num('da'),n=val('dn').trim();if(!n)return toast('Name the debt');if(need(a)){S.debts.push({id:uid(),name:n,orig:a,bal:a,cur:val('du')});commit('Debt added')}},
   pay(i){const d=S.debts.find(x=>x.id===i),a=Math.min(num('dp'+i),d.bal),log=$('dx'+i).checked;if(need(a))undoable(a>=d.bal?`${d.name} is paid off`:'Payment recorded',()=>{d.bal=r2(d.bal-a);if(log)S.tx.push({id:uid(),type:'exp',amt:a,cur:d.cur,rate:S.rate,cat:'Debt',note:d.name,purpose:'',date:td(),debtId:d.id})})},
   delDebt(i){drop('debts',i,'Debt deleted')},note(){S.notes[mon]=val('jn');commit('Reflection saved')},
-  lock,lkOff,unlockUI,recover:recoverUI,legacyUI,legacyForgot:legacyForgotUI,setup(){setupUI('It encrypts everything stored on this device.',['lkOff','Cancel'])},chg(){askUI('chg')},off(){askUI('off')},
+  async fid(){err('');try{const x=await fidAsk(ub(V.fid.id),ub(V.fid.s)),k=await sub.importKey('raw',await unseal(await fidKey(x),V.fid),'AES-GCM',false,['encrypt','decrypt']);await finishUnlock({k,data:normalise(JSON.parse(tdc.decode(await unseal(k,V))))})}catch(e){pickUntil=0;err(fidErr(e))}},
+  fidOn(){askUI('fid')},fidOff(){delete V.fid;save();render();toast(fidName+' is off')},
+  lock,lkOff(){fidRaw=fidNew=null;lkOff()},unlockUI,recover:recoverUI,legacyUI,legacyForgot:legacyForgotUI,setup(){setupUI('It encrypts everything stored on this device.',['lkOff','Cancel'])},chg(){askUI('chg')},off(){askUI('off')},
   legacySkip(){legacy=null;locked=false;genRec();save();if(!broken)del(K1);lkOff();render()},
   async copyKey(){try{await navigator.clipboard.writeText(val('key'));toast('Recovery key copied')}catch{$('key').select();toast('Select the key and copy it')}},
   async dl(){const t=await backupText();if(t&&await saveFile(`budget-backup-${td()}.json`,t,'application/json'))backedUp('Backup made. Check that the file saved.')},
@@ -375,5 +394,6 @@ function start(){
   if(genRec()||(d&&!a))save();render();navigator.storage?.persist?.().catch(()=>{});
 }
 start();
+fidReady.then(()=>{if(!fidOK)return;if(locked&&V?.fid&&$('pc')&&!val('pc'))unlockUI();else if(!locked&&tab==='wm'&&$('lk').hidden)render()});
 }
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
