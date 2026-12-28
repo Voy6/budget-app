@@ -1,0 +1,379 @@
+{
+/* ---------- constants ---------- */
+const K1='budget-tracker-v1',K2='budget-tracker-v2',KT='budget-tracker-tries',KBAD='budget-tracker-damaged',ITER=600000;
+const CATS=['Food','Transport','Fuel','Seed','Bills','Debt','Tithe','Giving','Health','Shopping','Savings','Unexpected','Other'];
+const WP=['Marriage','Building','Emergency','Family','Other'];
+const SYM={GBP:'£',GHS:'₵'};
+const ICON=new Map(Object.entries({Food:'🍲',Transport:'🚌',Fuel:'⛽',Seed:'🌱',Rent:'🏠',Bills:'💡',Debt:'⛓️',Tithe:'🙏',Giving:'🤲',Health:'🩺',Shopping:'🛍️',Savings:'🏦',Unexpected:'🚨',Other:'✨',Income:'💼'}));
+const VS=[['…take up the fifth part of the land of Egypt in the seven plenteous years.','Genesis 41:34'],['The rich ruleth over the poor, and the borrower is servant to the lender.','Proverbs 22:7'],['Owe no man any thing, but to love one another.','Romans 13:8'],['I know both how to be abased, and I know how to abound.','Philippians 4:12'],['I have learned, in whatsoever state I am, therewith to be content.','Philippians 4:11'],['There is treasure to be desired and oil in the dwelling of the wise; but a foolish man spendeth it up.','Proverbs 21:20'],['Go to the ant, thou sluggard; consider her ways, and be wise.','Proverbs 6:6'],['Honour the Lord with thy substance, and with the firstfruits of all thine increase.','Proverbs 3:9'],['He that is faithful in that which is least is faithful also in much.','Luke 16:10'],['The thoughts of the diligent tend only to plenteousness; but of every one that is hasty only to want.','Proverbs 21:5'],['But godliness with contentment is great gain.','1 Timothy 6:6'],['For where your treasure is, there will your heart be also.','Matthew 6:21'],['A good man leaveth an inheritance to his children’s children.','Proverbs 13:22']];
+const TABS={ov:['🏠','Home'],tx:['🧾','Entries'],bd:['🎯','Budgets'],gl:['🌱','Goals'],jo:['🕊️','Faith'],wm:['🛡️','Watchman']};
+
+/* ---------- small helpers ---------- */
+const $=id=>document.getElementById(id),val=id=>$(id)?.value??'';
+class Raw{constructor(s){this.s=s}toString(){return this.s}}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const out=x=>x instanceof Raw?x.s:Array.isArray(x)?x.map(out).join(''):x==null||x===false?'':esc(x);
+/* Every value placed in h`…` is escaped unless it is itself h`…`. Always build markup with it. */
+const h=(p,...v)=>new Raw(p.reduce((a,s,i)=>a+out(v[i-1])+s));
+const uid=()=>[...crypto.getRandomValues(new Uint8Array(9))].map(b=>b.toString(36)).join('');
+const p2=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
+const td=()=>ymd(new Date()),thisMon=()=>td().slice(0,7);
+const shift=(m,n)=>{const[y,k]=m.split('-').map(Number);return ymd(new Date(y,k-1+n,1)).slice(0,7)};
+const dim=m=>{const[y,k]=m.split('-').map(Number);return new Date(y,k,0).getDate()};
+const dfmt=(s,o)=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d||1).toLocaleDateString('en-GB',o)};
+const r2=n=>Math.round((n+Number.EPSILON)*100)/100||0;
+const num=id=>{const n=parseFloat(val(id));return Number.isFinite(n)?r2(n):NaN};
+
+/* ---------- state ---------- */
+const blank=()=>({v:2,tx:[],bud:{},goals:[],rec:[],store:[],storeMode:'',debts:[],notes:{},cats:[],open:null,disp:'GBP',rate:15,lockAfter:60,lastBackup:'',snooze:''});
+let S=blank(),V=null,key=null,tab='ov',mon=thisMon(),editId=null,vo=0,undo=null,broken=false,locked=false,query='',kind='all',pending=null,q=Promise.resolve();
+
+/* Rebuilds data field by field, so a damaged or hostile backup cannot carry anything unexpected in. */
+function normalise(d){
+  if(!d||typeof d!=='object'||!Array.isArray(d.tx))throw Error('format');
+  const s=blank(),seen=new Set(),arr=x=>Array.isArray(x)?x:[],str=(x,n=200)=>typeof x==='string'||typeof x==='number'?String(x).slice(0,n):'';
+  const n=x=>{x=Number(x);return Number.isFinite(x)&&Math.abs(x)<1e12?r2(x):0},rate=x=>Number(x)>0&&Number(x)<1e6?Number(x):s.rate;
+  const id=x=>{x=str(x,40);if(!/^[\w-]+$/.test(x)||seen.has(x))x=uid();seen.add(x);return x};
+  const ref=x=>/^[\w-]{1,40}$/.test(str(x))?str(x):undefined;
+  const cur=x=>x==='GHS'?'GHS':'GBP',date=x=>/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(x)?x:null;
+  const month=x=>/^20\d\d-(0[1-9]|1[0-2])$/.test(x)?x:null,type=x=>['exp','inc','wd'].includes(x)?x:'exp';
+  s.rate=rate(d.rate);s.disp=cur(d.disp);
+  for(const t of arr(d.tx)){if(!t||!date(t.date)||!(n(t.amt)>0))continue;
+    s.tx.push({id:id(t.id),type:type(t.type),amt:n(t.amt),cur:cur(t.cur),rate:rate(t.rate),cat:str(t.cat,40)||'Other',note:str(t.note),purpose:str(t.purpose,40),date:t.date,rid:ref(t.rid),debtId:ref(t.debtId)})}
+  for(const[c,b]of Object.entries(d.bud||{}))if(c!=='__proto__'&&b&&n(b.amt)>0)s.bud[str(c,40)]={amt:n(b.amt),cur:cur(b.cur)};
+  for(const g of arr(d.goals))if(g&&n(g.target)>0)s.goals.push({id:id(g.id),name:str(g.name)||'Goal',target:n(g.target),saved:Math.max(0,n(g.saved)),cur:cur(g.cur),by:month(g.by)||''});
+  for(const r of arr(d.rec))if(r&&n(r.amt)>0&&month(r.last))s.rec.push({id:id(r.id),type:type(r.type),amt:n(r.amt),cur:cur(r.cur),cat:str(r.cat,40)||'Other',note:str(r.note),purpose:str(r.purpose,40),day:Math.min(31,Math.max(1,Math.round(n(r.day))||1)),last:r.last});
+  for(const x of arr(d.store))if(x&&date(x.date)&&n(x.amt))s.store.push({id:id(x.id),date:x.date,amt:n(x.amt),cur:cur(x.cur),rate:rate(x.rate),note:str(x.note)});
+  for(const x of arr(d.debts))if(x&&n(x.orig)>0)s.debts.push({id:id(x.id),name:str(x.name)||'Debt',orig:n(x.orig),bal:Math.min(n(x.orig),Math.max(0,n(x.bal))),cur:cur(x.cur)});
+  for(const[m,t]of Object.entries(d.notes||{}))if(month(m)&&str(t))s.notes[m]=str(t,20000);
+  s.cats=[...new Set(arr(d.cats).map(c=>str(c,40).trim()).filter(Boolean))];
+  if(d.open&&Number.isFinite(Number(d.open.amt)))s.open={amt:n(d.open.amt),cur:cur(d.open.cur),rate:rate(d.open.rate)};
+  s.storeMode=['add','ignore'].includes(d.storeMode)?d.storeMode:'';
+  s.lockAfter=[0,60,300].includes(d.lockAfter)?d.lockAfter:60;
+  s.lastBackup=date(d.lastBackup)||'';s.snooze=date(d.snooze)||'';
+  return s;
+}
+
+/* ---------- encryption: PBKDF2-SHA256 wraps a random AES-256-GCM data key ---------- */
+const sub=globalThis.crypto?.subtle,te=new TextEncoder(),tdc=new TextDecoder();
+const b64=b=>{let s='';for(const x of new Uint8Array(b))s+=String.fromCharCode(x);return btoa(s)},ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+async function kek(pass,salt,it){if(!(it>=1e5&&it<=2e6))throw Error('format');const k=await sub.importKey('raw',te.encode(pass.normalize('NFKC')),'PBKDF2',false,['deriveKey']);
+  return sub.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:it},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function seal(k,bytes){const i=rnd(12);return{i:b64(i),c:b64(await sub.encrypt({name:'AES-GCM',iv:i},k,bytes))}}
+const unseal=(k,o)=>sub.decrypt({name:'AES-GCM',iv:ub(o.i)},k,ub(o.c));
+async function passSeal(pass,bytes){const s=rnd(16);return{s:b64(s),it:ITER,...await seal(await kek(pass,s,ITER),bytes)}}
+const passUnseal=async(pass,o)=>unseal(await kek(pass,ub(o.s),o.it),o);
+async function makeVault(pass,recovery){
+  const k=await sub.generateKey({name:'AES-GCM',length:256},true,['encrypt','decrypt']),rawKey=await sub.exportKey('raw',k);
+  const meta={v:2,enc:1,num:/^\d+$/.test(pass),pw:await passSeal(pass,rawKey),rk:await passSeal(recovery,rawKey)};
+  return{meta,key:await sub.importKey('raw',rawKey,'AES-GCM',false,['encrypt','decrypt'])}
+}
+async function openVault(secret,slot){const k=await sub.importKey('raw',await passUnseal(secret,V[slot]),'AES-GCM',false,['encrypt','decrypt']);
+  return{k,data:normalise(JSON.parse(tdc.decode(await unseal(k,V))))}}
+function newKey(){const A='ABCDEFGHJKMNPQRSTVWXYZ23456789',o=[];while(o.length<25){const b=rnd(1)[0];if(b<240)o.push(A[b%30])}return o.join('').match(/.{5}/g).join('-')}
+
+/* ---------- storage ---------- */
+const get=k=>{try{return localStorage.getItem(k)}catch{return null}},del=k=>{try{localStorage.removeItem(k)}catch{}};
+let seen=get(K2);
+function put(v){try{localStorage.setItem(K2,v);seen=v;broken=false}catch{if(!broken){broken=true;toast('This browser is not saving. Make a backup now.')}}}
+function save(){
+  if(locked)return;const text=JSON.stringify(S);
+  if(!V){put(text);return}
+  const k=key,m=V;q=q.then(async()=>{const o=await seal(k,te.encode(text));if(V===m){Object.assign(m,o);put(JSON.stringify(m))}}).catch(()=>toast('That change was not saved. Try again.'));
+}
+const commit=(msg,back)=>{save();render();if(msg)toast(msg,back)};
+/* Run a change that can be undone from the toast. */
+function undoable(msg,fn){const before=structuredClone(S);fn();undo=()=>{S=before;commit('Undone')};commit(msg,true)}
+
+/* ---------- money ---------- */
+const conv=(a,from,rate)=>from===S.disp?a:from==='GBP'?a*rate:a/rate;
+const cv=(a,c)=>conv(a,c,S.rate),tv=x=>conv(x.amt,x.cur,x.rate||S.rate);
+const sm=a=>r2(a.reduce((s,x)=>s+tv(x),0));
+const n2=a=>Math.abs(a).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fc=(a,c)=>(r2(a)<0?'−':'')+SYM[c]+n2(r2(a)),f=a=>fc(a,S.disp);
+const short=a=>SYM[S.disp]+(a>=10000?(a/1000).toFixed(a>=100000?0:1)+'K':Math.round(a).toLocaleString('en-GB'));
+const inMon=(m=mon)=>S.tx.filter(t=>t.date.startsWith(m));
+const isSav=t=>t.type==='exp'&&t.cat==='Savings',isLiv=t=>t.type==='exp'&&t.cat!=='Savings',isInc=t=>t.type==='inc',isWd=t=>t.type==='wd';
+const storeOn=()=>S.storeMode==='add'?S.store:[];
+const cashTo=(m,incl)=>{const t=S.tx.filter(x=>incl?x.date.slice(0,7)<=m:x.date.slice(0,7)<m);return r2((S.open?tv(S.open):0)+sm(t.filter(x=>x.type!=='exp'))-sm(t.filter(x=>x.type==='exp')))};
+const pot=m=>{const t=S.tx.filter(x=>x.date.slice(0,7)<=m);return r2(sm(t.filter(isSav))-sm(t.filter(isWd))+sm(storeOn().filter(x=>x.date.slice(0,7)<=m)))};
+function byCat(m,test){const o=new Map();for(const t of inMon(m))if(test(t))o.set(t.cat,(o.get(t.cat)||0)+tv(t));return o}
+function avgSpend(){const v=[1,2,3].map(i=>sm(inMon(shift(mon,-i)).filter(isLiv))).filter(x=>x>0);return v.length?v.reduce((a,b)=>a+b,0)/v.length:0}
+const allCats=()=>[...new Set([...CATS,...S.cats,...Object.keys(S.bud),...S.tx.filter(t=>t.type==='exp').map(t=>t.cat)])];
+function genRec(){let n=0;const now=td();for(const r of S.rec)for(;;){const m=shift(r.last,1),dt=m+'-'+p2(Math.min(r.day,dim(m)));if(dt>now)break;S.tx.push({id:uid(),type:r.type,amt:r.amt,cur:r.cur,rate:S.rate,cat:r.cat,note:r.note,purpose:r.purpose,date:dt,rid:r.id});r.last=m;n++}return n}
+const upcoming=()=>{const m=thisMon();return S.rec.filter(r=>shift(r.last,1)===m).map(r=>({...r,rate:S.rate,date:m+'-'+p2(Math.min(r.day,dim(m)))})).sort((a,b)=>a.date.localeCompare(b.date))};
+/* A debt payment entry and its debt move together. */
+function debtShift(t,sign){const d=t.debtId&&S.debts.find(x=>x.id===t.debtId);if(d)d.bal=r2(Math.min(d.orig,Math.max(0,d.bal+sign*t.amt)))}
+
+/* ---------- view pieces ---------- */
+const opts=(list,sel)=>list.map(o=>{const[v,l]=Array.isArray(o)?o:[o,o];return h`<option value="${v}"${v===sel?h` selected`:''}>${l}</option>`});
+const curSel=(id,sel=S.disp)=>h`<select id="${id}" class="fit" aria-label="Currency">${opts(Object.keys(SYM).map(c=>[c,SYM[c]+' '+c]),sel)}</select>`;
+const money=(id,ph,v='')=>h`<input id="${id}" type="number" inputmode="decimal" step="0.01" min="0" placeholder="${ph}" aria-label="${ph}" value="${v}">`;
+const bar=(p,cls='')=>h`<div class="bar ${cls}"><i style="width:${Math.max(0,Math.min(100,p||0)).toFixed(1)}%"></i></div>`;
+const btn=(act,label,cls='',arg='')=>h`<button type="button" class="${cls}" data-act="${act}" data-i="${arg}">${label}</button>`;
+const xb=(act,id,label)=>h`<button type="button" class="x" data-act="${act}" data-i="${id}" aria-label="${label}">×</button>`;
+const icon=c=>ICON.get(c)||'💰';
+
+function monBar(){return h`<div class="mon"><button data-act="mon" data-i="-1" aria-label="Previous month">‹</button><button class="lab" data-act="today" title="Back to this month">${dfmt(mon,{month:'long',year:'numeric'})}</button><button data-act="mon" data-i="1" aria-label="Next month">›</button></div>`}
+function verse(){const v=VS[(Math.floor(Date.now()/864e5)+vo)%VS.length];return h`<div class="card"><p>Word for today</p><p class="verse">“${v[0]}”</p><div class="split"><b class="m">${v[1]} (KJV)</b>${btn('verse','Next','link')}</div></div>`}
+function season(inc,liv){
+  if(!inc&&!liv)return h`<div class="card"><h2>🌾 Begin the month</h2><p>Log your income first. Plan, then spend. Joseph prepared in the good years before the lean ones came.</p></div>`;
+  const d=inc-liv;return h`<div class="card"><h2>${d>=0?'🌾 A season of abounding':'🕯️ A season of abasing'}</h2><p>${d>=0?`You have ${f(d)} of margin. Joseph stored in the good years. Set aside your fifth (${f(inc*.2)}) before it is spent. See the Faith tab.`:`You are ${f(-d)} over this month. Paul learned contentment in every state. Trim what you can, trust God, and draw on the storehouse only if you must.`}</p></div>`}
+function storeAsk(){if(!S.store.length||S.storeMode)return'';return h`<div class="card warn"><h2>🏺 One question about your storehouse</h2><p>Older storehouse entries total ${f(sm(S.store))}. They were kept apart from your Savings entries, so the app cannot tell if both record the same money. Is this money separate from your Savings entries?</p><div class="row">${btn('store','Yes, count it','', 'add')}${btn('store','No, same money','','ignore')}</div></div>`}
+function backupAsk(){const now=td(),old=ymd(new Date(Date.now()-30*864e5));if(S.tx.length<5||S.lastBackup>old||S.snooze>now)return'';return h`<div class="card warn"><h2>🛡️ ${S.lastBackup?'Your backup is over 30 days old':'You have no backup yet'}</h2><p>Your records exist only in this browser. Clearing its data deletes them.</p><div class="row">${btn('go','Back up now','','wm')}${btn('snooze','Remind me in a week')}</div></div>`}
+
+function ov(){
+  const t=inMon(),inc=sm(t.filter(isInc)),liv=sm(t.filter(isLiv)),sav=sm(t.filter(isSav)),wd=sm(t.filter(isWd)),cash=cashTo(mon,1),pct=inc?Math.round(liv/inc*100):0;
+  const cats=[...byCat(mon,isLiv)].sort((a,b)=>b[1]-a[1]),top=cats[0]?.[1]||1,now=mon===thisMon();
+  const up=now?upcoming():[],upOut=sm(up.filter(r=>r.type==='exp')),left=r2(cash-upOut),days=dim(mon)-new Date().getDate()+1;
+  const over=Object.keys(S.bud).map(c=>({c,l:cv(S.bud[c].amt,S.bud[c].cur),s:byCat(mon,x=>x.type==='exp').get(c)||0})).filter(b=>b.c!=='Savings'&&b.s>=b.l*.9);
+  const ms=[-5,-4,-3,-2,-1,0].map(i=>{const m=shift(mon,i);return{m,v:sm(inMon(m).filter(isLiv))}}),mx=Math.max(1,...ms.map(x=>x.v));
+  const line=(l,a)=>h`<div><dt>${l}</dt><dd>${a}</dd></div>`;
+  return h`${monBar()}
+<section class="hero"><div>Cash balance</div><div class="big">${f(cash)}</div>
+<dl>${line('Brought forward',f(cashTo(mon,0)))}${line('Income',(inc?'+':'')+f(inc))}${line('Living costs',(liv?'−':'')+f(liv))}${sav?line('Moved to savings','−'+f(sav)):''}${wd?line('Drawn from savings','+'+f(wd)):''}${line('Savings balance',f(pot(mon)))}</dl>
+${bar(inc?pct:0,liv>inc?'over':'')}<small>${inc?`${pct}% of this month’s income spent on living costs`:'No income logged this month'}</small></section>
+${storeAsk()}${backupAsk()}
+${now?h`<div class="card"><h2>Left to spend this month</h2><div class="big ${left<0?'neg':''}">${f(left)}</div><p>${!S.tx.length&&!S.open?'Add your income or a starting balance to begin.':left>0?`About ${f(left/days)} a day for ${days} day${days===1?'':'s'}.`:'Nothing spare until more income arrives.'}${upOut?` ${f(upOut)} is held back for bills still due.`:''}</p>${up.map(r=>h`<div class="li"><span class="g">${icon(r.cat)} ${r.note||r.cat} <span class="m">due ${dfmt(r.date,{day:'numeric',month:'short'})}</span></span><span class="amt">${r.type==='exp'?'−':'+'}${fc(r.amt,r.cur)}</span></div>`)}</div>`:''}
+${over.length?h`<div class="card"><h2>Budgets to watch</h2>${over.map(b=>h`<div class="split"><span>${icon(b.c)} ${b.c}</span><b class="${b.s>b.l?'neg':'amb'}">${b.s>b.l?`Over by ${f(b.s-b.l)}`:`${f(b.l-b.s)} left`}</b></div>`)}</div>`:''}
+${season(inc,liv)}
+<div class="card"><h2>Where it went</h2>${cats.length?cats.map(([c,a])=>h`<button class="cat" data-act="cat" data-i="${c}"><span class="split"><span>${icon(c)} ${c} <span class="m">${Math.round(a/liv*100)}%</span></span><span class="amt">${f(a)}</span></span>${bar(a/top*100)}</button>`):h`<p>No spending logged this month.</p>`}</div>
+<div class="card"><h2>Living costs, last six months</h2><div class="cols">${ms.map(x=>h`<button data-act="gomon" data-i="${x.m}" class="${x.m===mon?'on':''}" aria-label="${dfmt(x.m,{month:'long',year:'numeric'})}: ${f(x.v)}" title="${f(x.v)}"><b>${short(x.v)}</b><i style="height:${Math.max(2,x.v/mx*90).toFixed(0)}px"></i>${dfmt(x.m,{month:'short'})}</button>`)}</div></div>
+${verse()}
+<div class="card"><h2>Exchange rate</h2><div class="row"><span class="fit">£1 =</span><input id="rt" type="number" inputmode="decimal" step="0.01" min="0" value="${S.rate}" aria-label="Cedis per pound"><span class="fit">₵</span>${btn('rate','Save','fit')}</div><p>Used for new entries, budgets, goals and debts. Entries already logged keep the rate they were saved with.</p></div>
+<div class="card"><h2>Starting balance</h2><p>Cash you already had before your first entry here. It carries forward into every month.</p><div class="row">${h`<input id="ob" type="number" inputmode="decimal" step="0.01" placeholder="Amount" aria-label="Starting balance" value="${S.open?S.open.amt:''}">`}${curSel('obc',S.open?.cur)}${btn('open','Save','fit')}</div></div>`}
+
+function entryList(){
+  const s=query.trim().toLowerCase(),base=s?S.tx:inMon();
+  const t=base.filter(x=>(kind==='all'||(kind==='sav'?isSav(x)||isWd(x):x.type===kind))&&(!s||[x.cat,x.note,x.purpose,x.amt.toFixed(2),x.date].join(' ').toLowerCase().includes(s))).sort((a,b)=>b.date.localeCompare(a.date));
+  if(!t.length)return h`<div class="card"><p>${s?'No entries match in any month.':'Nothing logged this month. Tap + Add to start.'}</p></div>`;
+  let d='';const list=t.slice(0,300);
+  return h`<div class="card"><p>${t.length} ${t.length===1?'entry':'entries'}${s?' across all months':''} · in ${f(sm(t.filter(isInc)))} · out ${f(sm(t.filter(isLiv)))}</p>${list.map(x=>{const head=x.date!==d?h`<div class="day">${dfmt(d=x.date,{weekday:'short',day:'numeric',month:'short',year:s?'numeric':undefined})}</div>`:'';
+  return h`${head}<div class="li"><button class="g" data-act="edit" data-i="${x.id}"><span class="ic">${isInc(x)?'💼':isWd(x)?'↩️':icon(x.cat)}</span><span class="g"><b>${isWd(x)?'From savings':x.cat}</b> <span class="m">${x.note}${isWd(x)&&x.purpose?` (${x.purpose})`:''}${x.rid?' · repeats':''}</span></span><span class="amt ${x.type==='exp'?'neg':'pos'}">${x.type==='exp'?'−':'+'}${fc(x.amt,x.cur)}</span></button>${xb('delTx',x.id,`Delete ${x.cat} ${fc(x.amt,x.cur)}`)}</div>`})}${t.length>300?h`<p>Showing the newest 300. Search to narrow it down.</p>`:''}</div>`}
+function tx(){return h`${monBar()}<div class="row" style="margin-bottom:14px"><input id="qs" type="search" placeholder="Search every month" aria-label="Search entries" value="${query}"><select id="kd" class="fit" aria-label="Show">${opts([['all','All'],['exp','Expenses'],['inc','Income'],['sav','Savings']],kind)}</select></div><div id="list">${entryList()}</div>
+${S.rec.length?h`<div class="card"><h2>Repeats monthly</h2>${S.rec.map(r=>h`<div class="li"><span class="ic">🔁</span><span class="g"><b>${r.cat}</b> <span class="m">${r.note}<br>Day ${r.day} each month</span></span><span class="amt">${r.type==='exp'?'−':'+'}${fc(r.amt,r.cur)}</span>${xb('delRec',r.id,`Stop repeating ${r.cat}`)}</div>`)}</div>`:''}`}
+
+function bd(){const sp=byCat(mon,t=>t.type==='exp'),ks=Object.keys(S.bud),L=ks.reduce((s,k)=>s+cv(S.bud[k].amt,S.bud[k].cur),0),U=ks.reduce((s,k)=>s+(sp.get(k)||0),0);
+  return h`${monBar()}${ks.length?h`<div class="card"><h2>All budgets</h2><div class="split"><span class="big">${f(U)}</span><span class="m">of ${f(L)}</span></div>${bar(U/L*100,U>L?'over':'')}</div>`:''}
+<div class="card">${ks.length?ks.map(k=>{const l=cv(S.bud[k].amt,S.bud[k].cur),s=sp.get(k)||0,o=s>l,sv=k==='Savings',near=!sv&&s>=l*.9;return h`<div><div class="split"><b>${icon(k)} ${k}</b><span class="amt">${f(s)} / ${f(l)}</span></div>${bar(s/l*100,sv?'':o?'over':near?'near':'')}<div class="split"><span class="m ${!sv&&o?'neg':''}">${sv?(s>=l?'Target reached':f(l-s)+' to reach your target'):o?'Over by '+f(s-l):f(l-s)+' left'}</span>${xb('delBud',k,`Remove ${k} budget`)}</div></div>`}):h`<p>No budgets set yet.</p>`}</div>
+<div class="card"><h2>Set a budget</h2><select id="bc" aria-label="Category">${opts(allCats())}</select><div class="row">${money('ba','Monthly limit')}${curSel('bu')}</div>${btn('setBud','Set budget','pri')}</div>
+<div class="card"><h2>Your own categories</h2><p>Add any you need, such as Rent, School fees or Remittance.</p><div class="row"><input id="nc" maxlength="40" placeholder="Category name" aria-label="Category name">${btn('addCat','Add','fit')}</div>${S.cats.length?h`<div class="chips">${S.cats.map(c=>h`<button data-act="delCat" data-i="${c}" aria-label="Remove ${c}">${c} ×</button>`)}</div>`:''}</div>`}
+
+function gl(){const p=pot(thisMon()),as=S.goals.reduce((s,g)=>s+cv(g.saved,g.cur),0);
+  return h`${S.goals.length?h`<div class="card"><h2>Savings and goals</h2><p>Your savings balance is ${f(p)}. Your goals say ${f(as)} is set aside.${as>p+.005?` That is ${f(as-p)} more than your savings show. Log the missing Savings entries, or lower a goal.`:` ${f(p-as)} has no goal yet.`}</p></div>`:''}
+${S.goals.map(g=>{const pc=Math.round(g.saved/g.target*100),rem=Math.max(0,g.target-g.saved);let n=0;if(g.by){const[a,b]=g.by.split('-').map(Number),d=new Date();n=(a-d.getFullYear())*12+b-d.getMonth()}
+  return h`<div class="card"><div class="split"><h2>${g.name}</h2>${xb('delGoal',g.id,`Delete ${g.name}`)}</div>${bar(pc)}<p>${fc(g.saved,g.cur)} of ${fc(g.target,g.cur)} (${pc}%)${!rem?' · Reached. Give thanks.':g.by?n>0?` · Set aside ${fc(rem/n,g.cur)} a month to finish by ${dfmt(g.by,{month:'long',year:'numeric'})}`:` · The ${dfmt(g.by,{month:'long',year:'numeric'})} date has passed`:''}</p><div class="row">${money('f'+g.id,'Amount')}${btn('fund','Add','fit',g.id)}${btn('unfund','Take out','fit',g.id)}</div></div>`})}
+<div class="card"><h2>New goal</h2><input id="gn" placeholder="Goal name" aria-label="Goal name" maxlength="200"><div class="row">${money('ga','Target')}${curSel('gu')}</div>${money('gs','Already saved (optional)')}<label class="f">Finish by (optional)<input id="gb" type="month" min="${thisMon()}" placeholder="YYYY-MM"></label>${btn('addGoal','Add goal','pri')}</div>`}
+
+function jo(){
+  const t=mt(),yr=mon.slice(0,4),inY=S.tx.filter(x=>x.date.startsWith(yr)),inc=sm(t.filter(isInc)),cat=(l,c)=>sm(l.filter(x=>x.type==='exp'&&x.cat===c));
+  const tithe=cat(t,'Tithe'),off=cat(t,'Giving'),wd=sm(t.filter(isWd)),sv=r2(sm(t.filter(isSav))+sm(storeOn().filter(x=>x.date.startsWith(mon)))-wd),seeds=t.filter(x=>x.type==='exp'&&x.cat==='Seed');
+  const w=new Map();for(const x of inY.filter(isWd))w.set(x.purpose||'Other',(w.get(x.purpose||'Other')||0)+tv(x));
+  const p=pot(mon),avg=avgSpend(),cover=avg?p/avg:0,open=S.debts.filter(d=>d.bal>0).sort((a,b)=>cv(a.bal,a.cur)-cv(b.bal,b.cur)),done=S.debts.filter(d=>d.bal<=0);
+  const moves=t.filter(x=>isSav(x)||isWd(x)).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
+  return h`${monBar()}
+<div class="card"><h2>🙏 First fruits</h2><p>“Honour the Lord with thy substance, and with the firstfruits of all thine increase.” (Proverbs 3:9)</p>${bar(inc?tithe/(inc*.1)*100:0)}<p>${f(tithe)} tithed of ${f(inc*.1)} (10% of income)${off?` · plus ${f(off)} in offerings`:''}</p>${inc*.1-tithe>.005?btn('quick',`Log ${f(inc*.1-tithe)} tithe`,'','Tithe:'+r2(inc*.1-tithe)):''}</div>
+<div class="card"><h2>🌾 Joseph’s fifth</h2><p>“…take up the fifth part of the land of Egypt in the seven plenteous years.” (Genesis 41:34)</p>${bar(inc?sv/(inc*.2)*100:0)}<p>${f(sv)} stored of ${f(inc*.2)} (20% of this month’s income)${wd?` · ${f(wd)} drawn out`:''}</p>${inc*.2-sv>.005?btn('quick',`Store ${f(inc*.2-sv)}`,'','Savings:'+r2(inc*.2-sv)):''}</div>
+<div class="card"><h2>🌱 Seed sown</h2><p>“…he which soweth bountifully shall reap also bountifully.” (2 Corinthians 9:6)</p><div class="big">${f(sm(seeds))}</div><p>${inc?Math.round(sm(seeds)/inc*100)+'% of this month’s income · ':''}${seeds.length} seed${seeds.length===1?'':'s'} sown this month · ${f(cat(inY,'Seed'))} sown this year</p></div>
+${storeAsk()}
+<div class="card"><h2>🏺 The storehouse</h2><p>Your reserve for the lean years. Deposits move cash into savings, and withdrawals move it back.</p><div class="big">${f(p)}</div>${bar(cover/6*100)}<p>${avg?`Covers ${Math.max(0,cover).toFixed(1)} months of living costs (goal: 6)`:'Log a full month of living costs to see how long it covers'}</p>
+<div class="row"><select id="sty" aria-label="Deposit or withdraw">${opts([['d','Deposit'],['w','Withdraw']])}</select><select id="swp" aria-label="Purpose" hidden>${opts(WP)}</select></div><div class="row">${money('sa','Amount')}${curSel('sc')}</div><div class="row"><input id="sn" placeholder="Note (optional)" aria-label="Note" maxlength="200">${btn('stAdd','Save','fit')}</div>
+${moves.map(x=>h`<div class="li"><span class="g"><b class="${isWd(x)?'neg':'pos'}">${isWd(x)?'−':'+'}${fc(x.amt,x.cur)}</b> <span class="m">${x.note||x.purpose} ${dfmt(x.date,{day:'numeric',month:'short'})}</span></span></div>`)}
+${S.store.length?h`<details><summary>Older storehouse entries (${S.storeMode==='add'?'counted':'not counted'})</summary>${S.store.map(x=>h`<div class="li"><span class="g">${fc(x.amt,x.cur)} <span class="m">${x.note} ${x.date}</span></span>${xb('stDel',x.id,'Delete storehouse entry')}</div>`)}${S.storeMode?btn('store',S.storeMode==='add'?'Stop counting these':'Count these','',S.storeMode==='add'?'ignore':'add'):''}</details>`:''}</div>
+<div class="card"><h2>↩️ Drawn from savings in ${yr}</h2>${w.size?h`${[...w].sort((a,b)=>b[1]-a[1]).map(([k,a])=>h`<div class="li"><span class="g">${k}</span><b>${f(a)}</b></div>`)}<p>${f([...w.values()].reduce((a,b)=>a+b,0))} in total</p>`:h`<p>Nothing drawn this year.</p>`}</div>
+<div class="card"><h2>⛓️ Freedom from debt</h2><p>“Owe no man any thing, but to love one another.” (Romans 13:8)</p><p>Debt spends tomorrow’s income today, so there is nothing left to store. It ties your obedience, giving and rest to a lender. Joseph’s plan only works when you have margin, and debt eats margin.</p>
+${S.debts.length?h`<div class="big">${f(open.reduce((s,d)=>s+cv(d.bal,d.cur),0))} <span class="m">still owed</span></div>`:''}
+${open.map((d,i)=>h`<div><div class="split"><b>${d.name}${i===0&&open.length>1?h` <span class="m">· focus here first</span>`:''}</b>${xb('delDebt',d.id,`Delete ${d.name}`)}</div>${bar((d.orig-d.bal)/d.orig*100)}<p>${fc(d.bal,d.cur)} left of ${fc(d.orig,d.cur)}</p><div class="row">${money('dp'+d.id,'Payment made')}${btn('pay','Pay','fit',d.id)}</div><label class="chk"><input type="checkbox" id="dx${d.id}" checked>Also log it as an expense, so your cash goes down</label></div>`)}
+${done.map(d=>h`<div class="li"><span class="g">✅ ${d.name}<br><span class="pos">Paid off. Give thanks.</span></span>${xb('delDebt',d.id,`Delete ${d.name}`)}</div>`)}
+<input id="dn" placeholder="Debt name" aria-label="Debt name" maxlength="200"><div class="row">${money('da','Balance owed')}${curSel('du')}</div>${btn('addDebt','Add debt','pri')}<p>Clear the smallest first for quick wins.</p></div>
+<div class="card"><h2>📖 To abase and to abound</h2><p>“I know both how to be abased, and I know how to abound.” (Philippians 4:12)</p><textarea id="jn" rows="4" aria-label="Reflection" placeholder="Where did I abound this month? Where was I abased? What am I thankful for?">${S.notes[mon]||''}</textarea>${btn('note','Save reflection','pri')}</div>`}
+const mt=()=>inMon();
+
+function wm(){
+  const old=ymd(new Date(Date.now()-30*864e5)),ck=(ok,a,b)=>h`<div class="li"><span class="ic">${ok?'✅':'⚠️'}</span><span class="g">${ok?a:b}</span></div>`;
+  return h`<div class="card"><h2>🛡️ Watchman</h2><p>“Except the LORD keep the city, the watchman waketh but in vain.” (Psalm 127:1)</p>
+${ck(V,'Your records are encrypted on this device','Your records are readable by anyone who can use this browser')}${ck(V,'A recovery key can get you back in','No recovery key yet. It comes with the passcode')}${ck(S.lastBackup>old,`Last backup ${S.lastBackup?dfmt(S.lastBackup,{day:'numeric',month:'long',year:'numeric'}):''}`,S.lastBackup?'Your last backup is over 30 days old':'You have never made a backup')}${broken?ck(false,'','This browser is refusing to save. Make a backup now'):''}</div>
+<div class="card"><h2>Passcode</h2>${!sub?h`<p>This browser cannot encrypt here. Open the app over https to use a passcode.</p>`:V?h`<p>AES-256 encryption is on. Your records unlock only with your passcode or recovery key.</p><label class="f">Lock after I leave the app<select id="la">${opts([['0','Immediately'],['60','1 minute'],['300','5 minutes']],String(S.lockAfter))}</select></label><div class="row">${btn('lock','Lock now')}${btn('chg','Change')}${btn('off','Turn off','danger')}</div>`:h`<p>Encrypts everything on this device. A longer passphrase protects you best. Six digits is enough to stop someone who picks up your phone.</p>${btn('setup','Set a passcode','pri')}`}</div>
+<div class="card"><h2>Back up</h2><p>Give the backup its own password, then keep the file anywhere you like. Without a password, anyone who opens the file can read your finances.</p><input id="bp" type="password" autocomplete="new-password" placeholder="Backup password (12+ characters)" aria-label="Backup password"><label class="chk"><input id="bpl" type="checkbox">Make it without a password</label><div class="row">${btn('dl','Download')}${btn('copy','Copy')}</div><textarea id="bk" rows="3" readonly hidden aria-label="Backup text"></textarea>${btn('csv','Export entries as a spreadsheet (CSV)')}</div>
+<div class="card"><h2>Restore</h2><p>Choose a backup file, or paste one. You will see what is inside before anything changes. Older backups work too.</p><input id="rf" type="file" accept=".json,.txt,application/json,text/plain" aria-label="Backup file"><textarea id="rb" rows="3" placeholder="Or paste a backup here" aria-label="Paste backup"></textarea><input id="rp" type="password" autocomplete="off" placeholder="Backup password, if it has one" aria-label="Backup password for restore">${btn('read','Check this backup','pri')}<div id="ri">${pending?preview():''}</div></div>
+<div class="card"><h2>Erase everything</h2><p>Deletes every record in this browser. Only a backup can bring them back.</p><div class="row"><input id="rs" placeholder="Type RESET" aria-label="Type RESET to confirm" autocomplete="off">${btn('erase','Erase','danger fit')}</div></div>`}
+function preview(){const p=pending,d=p.tx.map(t=>t.date).sort();return h`<div class="card warn"><h2>${p.tx.length} entries${d.length?`, ${dfmt(d[0],{month:'short',year:'numeric'})} to ${dfmt(d.at(-1),{month:'short',year:'numeric'})}`:''}</h2><p>Also ${p.goals.length} goals, ${p.debts.length} debts and ${Object.keys(p.bud).length} budgets. Restoring replaces the ${S.tx.length} entries here now.</p><div class="row">${btn('restore','Replace my records')}${btn('unread','Cancel')}</div></div>`}
+
+function render(){
+  if(locked)return;const at=document.activeElement?.id;
+  $('cur').textContent=SYM[S.disp]+' '+S.disp;$('cur').setAttribute('aria-label',`Showing ${S.disp}. Switch currency`);
+  $('tabs').innerHTML=h`${Object.entries(TABS).map(([k,[e,l]])=>h`<button data-act="go" data-i="${k}"${k===tab?h` aria-current="page"`:''}><span aria-hidden="true">${e}</span>${l}</button>`)}`;
+  $('fab').hidden=!['ov','tx'].includes(tab);
+  $('v').innerHTML={ov,tx,bd,gl,jo,wm}[tab]();if(at)$(at)?.focus({preventScroll:true});
+}
+let tt;function toast(m,back){$('toast').innerHTML=h`<span>${m}</span>${back?btn('undo','Undo'):''}`;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,back?8000:4000)}
+
+/* ---------- entry sheet ---------- */
+function sheet(e,preset={}){
+  editId=e?.id||null;const x=e||{type:'exp',cat:'Food',cur:S.disp,date:mon===thisMon()?td():mon+'-01',rate:S.rate,...preset};
+  $('sheet').innerHTML=h`<form id="ef"><div class="split"><h2>${e?'Edit entry':'New entry'}</h2>${btn('close','×','x')}</div>
+<fieldset class="seg" aria-label="Type">${[['exp','Expense'],['inc','Income'],['wd','From savings']].map(([v,l])=>h`<label><input type="radio" name="ty" value="${v}"${x.type===v?h` checked`:''}>${l}</label>`)}</fieldset>
+<div class="row"><input id="a" type="number" inputmode="decimal" step="0.01" min="0.01" required placeholder="0.00" aria-label="Amount" value="${x.amt||''}">${curSel('c',x.cur)}</div>
+<label class="f" id="ctl">Category<select id="ct">${opts(allCats(),x.cat)}</select></label>
+<label class="f" id="wpl">What is it for?<select id="wp">${opts(WP,x.purpose)}</select></label>
+<label class="f">Note<input id="nt" maxlength="200" placeholder="Optional" value="${x.note||''}"></label>
+<label class="f">Date<input id="dt" type="date" required value="${x.date}"></label>
+<details><summary class="m">Exchange rate for this entry</summary><label class="f">Cedis per pound<input id="er" type="number" inputmode="decimal" step="any" min="0" value="${x.rate}"></label></details>
+${e?'':h`<label class="chk"><input id="rpt" type="checkbox">Repeat every month</label>`}
+<button class="pri">${e?'Save changes':'Add entry'}</button></form>`;
+  sheetType();$('sheet').showModal();if(!x.amt)$('a').focus();
+}
+const sheetType=()=>{const t=document.querySelector('[name=ty]:checked').value;$('ctl').hidden=t!=='exp';$('wpl').hidden=t!=='wd'};
+function closeSheet(){editId=null;$('sheet').close();$('sheet').innerHTML=''}
+function saveEntry(){
+  const amt=num('a');if(!(amt>0))return toast('Enter an amount above zero');
+  const type=document.querySelector('[name=ty]:checked').value,rt=parseFloat(val('er')),date=val('dt');if(!/^\d{4}-\d\d-\d\d$/.test(date))return toast('Choose a date');
+  const o={type,amt,cur:val('c'),rate:rt>0?rt:S.rate,cat:type==='inc'?'Income':type==='wd'?'Savings':val('ct'),purpose:type==='wd'?val('wp'):'',note:val('nt').trim(),date};
+  const e=editId&&S.tx.find(t=>t.id===editId),again=$('rpt')?.checked,was=!!editId;
+  if(was&&!e){closeSheet();return toast('That entry was removed in another tab')}
+  closeSheet();mon=date.slice(0,7);
+  undoable(e?'Changes saved':'Entry added',()=>{
+    if(e){debtShift(e,1);if(e.debtId&&(o.type!=='exp'||o.cat!=='Debt'||o.cur!==e.cur))delete e.debtId;Object.assign(e,o);debtShift(e,-1)}
+    else{const t={id:uid(),...o};S.tx.push(t);if(again){const r={id:uid(),type:o.type,amt,cur:o.cur,cat:o.cat,note:o.note,purpose:o.purpose,day:+date.slice(8),last:date.slice(0,7)};t.rid=r.id;S.rec.push(r);genRec()}}
+  });
+}
+
+/* ---------- backup ---------- */
+async function backupText(){
+  const plain=$('bpl').checked,p=val('bp');if(!plain&&p.length<12){toast('Use a password of 12 or more characters');return null}
+  if(plain)return JSON.stringify({app:'budget-tracker',...S});
+  toast('Encrypting…');return JSON.stringify({app:'budget-tracker',v:2,enc:1,...await passSeal(p,te.encode(JSON.stringify(S)))});
+}
+async function saveFile(name,text,type){
+  if(window.claude?.use){const d=await claude.use('downloads');if(!d){toast('Downloads are blocked here. Use Copy instead.');return false}
+    try{await d.save({filename:name,data:new Blob([text],{type})});return true}catch{toast('The download was cancelled');return false}}
+  /* Installed on a phone there is no download bar, so use the share sheet (Save to Files). */
+  const file=new File([text],name,{type});if(matchMedia('(display-mode: standalone)').matches&&navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]});return true}catch(e){if(e.name==='AbortError'){toast('The backup was not saved');return false}toast('Sharing is blocked here. Use Copy instead.');return false}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000);return true;
+}
+function backedUp(m){S.lastBackup=td();commit(m)}
+/* A leading = + - @ would run as a formula in Excel, so those cells are defused. */
+const cell=v=>{v=String(v);if(/^[=+\-@\t\r]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
+async function readBackup(){
+  let t=val('rb').trim();const file=$('rf').files[0];if(!t&&file){if(file.size>2e7)return toast('That file is too large to be a backup');t=(await file.text()).trim()}
+  if(!t)return toast('Choose a file or paste a backup first');let d;
+  try{d=JSON.parse(t)}catch{return toast('That is not a Budget Tracker backup')}
+  if(d?.enc){if(!val('rp'))return toast('This backup is encrypted. Enter its password.');toast('Decrypting…');try{d=JSON.parse(tdc.decode(await passUnseal(val('rp'),d)))}catch{return toast('Wrong password, or the file is damaged')}}
+  if(locked)return;
+  try{pending=normalise(d)}catch{return toast('That is not a Budget Tracker backup')}
+  $('rp').value='';$('ri').innerHTML=preview();$('ri').scrollIntoView({block:'center'});
+}
+
+/* ---------- lock screens ---------- */
+const inert=on=>{for(const i of['app','fab','tabs'])$(i).inert=on};
+const lk=(s)=>{inert(true);$('lk').innerHTML=s;$('lk').hidden=false;document.body.style.overflow='hidden';$('lk').querySelector('input:not([type=checkbox])')?.focus()};
+const lkOff=()=>{inert(false);$('lk').hidden=true;$('lk').innerHTML='';document.body.style.overflow='';document.body.classList.remove('veil')};
+const err=m=>{const e=$('lk').querySelector('.err');if(e)e.textContent=m};
+const head=(e,t,p)=>h`<div style="font-size:40px" aria-hidden="true">${e}</div><h1>${t}</h1><p>${p}</p>`;
+const tries=()=>{try{return JSON.parse(get(KT))||{n:0,u:0}}catch{return{n:0,u:0}}};
+const waiting=()=>{const s=Math.ceil((Math.min(tries().u,Date.now()+36e5)-Date.now())/1000);if(s>0){err(`Too many tries. Wait ${s>90?Math.ceil(s/60)+' minutes':s+' seconds'}.`);return true}};
+const failed=m=>{const n=tries().n+1;try{localStorage.setItem(KT,JSON.stringify({n,u:n>=5?Date.now()+Math.min(36e5,3e4*2**(n-5)):0}))}catch{}err(m)};
+const pw=(id,l,ac,num)=>h`<label class="f">${l}<input id="${id}" type="password" autocomplete="${ac}"${num?h` inputmode="numeric"`:''}></label>`;
+function lock(){if(!V||locked)return;locked=true;S=blank();key=null;undo=null;pending=null;query='';if($('sheet').open)closeSheet();$('v').innerHTML='';$('toast').hidden=true;unlockUI()}
+function unlockUI(){lk(h`<form data-f="unlock">${head('🔒','Budget Tracker','Enter your passcode to unlock your records.')}${pw('pc','Passcode','current-password',V.num)}<p class="err" role="alert"></p><button class="pri">Unlock</button>${btn('recover','Forgot it?','link')}</form>`)}
+function recoverUI(){lk(h`<form data-f="recover">${head('🗝️','Use your recovery key','Paste the key you saved when you set the passcode. You will then choose a new passcode.')}${pw('rk','Recovery key','off')}<p class="err" role="alert"></p><button class="pri">Unlock</button>${btn('unlockUI','Back','link')}</form>${eraseBox('Nobody can open these records without the passcode or the recovery key. If both are gone, erase and restore from a backup.')}`)}
+const eraseBox=p=>h`<form data-f="reset" style="margin-top:28px"><p>${p}</p><input id="rz" placeholder="Type RESET to confirm" aria-label="Type RESET to confirm" autocomplete="off"><button class="danger">Erase this device’s records</button></form>`;
+function setupUI(why,exit){lk(h`<form data-f="setup">${head('🛡️','Choose a passcode',why)}${pw('p1','Passcode (6 or more characters)','new-password')}${pw('p2','Type it again','new-password')}<label class="f">Recovery key<input id="key" autocomplete="off" spellcheck="false" value="${newKey()}"></label><p>Save this key in Bitwarden. It is the only way back in if you forget the passcode, and it is shown once. You can paste your own from Keysmith instead (16 or more characters).</p>${btn('copyKey','Copy recovery key')}<label class="chk"><input id="ok" type="checkbox">I have saved the recovery key</label><p class="err" role="alert"></p><button class="pri">Encrypt my records</button>${exit?btn(exit[0],exit[1],'link'):''}</form>`)}
+function askUI(next){lk(h`<form data-f="ask" data-next="${next}">${head('🔒','Confirm it is you',next==='off'?'Turning the passcode off stores your records unencrypted.':'Enter your current passcode first.')}${pw('pc','Current passcode','current-password',V.num)}<p class="err" role="alert"></p><button class="pri">Continue</button>${btn('lkOff','Cancel','link')}</form>`)}
+async function finishUnlock(r){key=r.k;S=r.data;locked=false;del(KT);if(genRec())save();lkOff();render()}
+function eraseAll(){for(const k of[K1,K2,KT,KBAD])del(k);V=null;key=null;S=blank();locked=false;legacy=null;undo=null;pending=null;mon=thisMon();tab='ov';lkOff();render();toast('All records erased')}
+
+/* The first version stored records in plain text behind a 4-digit screen. This opens those and moves them over. */
+let legacy=null;
+const oldHash=async s=>{try{const b=await sub.digest('SHA-256',te.encode('bt'+s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch{return'p'+btoa(s)}};
+function legacyUI(){lk(h`<form data-f="legacy">${head('🔒','Budget Tracker','Enter your 4-digit PIN.')}${pw('pc','PIN','current-password',true)}<p class="err" role="alert"></p><button class="pri">Unlock</button>${btn('legacyForgot','Forgot it?','link')}</form>`)}
+function legacyForgotUI(){lk(h`<form data-f="legacyRec">${head('🗝️','Forgot your PIN?',legacy.rp||legacy.rq?'Use either recovery method you set up.':'No recovery method was set for this PIN.')}${legacy.rp?pw('lp','Recovery password','off'):''}${legacy.rq?h`<label class="f">${legacy.rq}<input id="lq" autocomplete="off"></label>`:''}<p class="err" role="alert"></p>${legacy.rp||legacy.rq?h`<button class="pri">Unlock</button>`:''}${btn('legacyUI','Back','link')}</form>${eraseBox('Last resort: erase this device’s records, then restore from a backup.')}`)}
+function legacyOpen(){S=normalise(legacy);del(KT);setupUI('Your old PIN hid the screen but left your records readable in the browser. A new passcode encrypts them.',['legacySkip','Continue without a passcode'])}
+
+const FORMS={
+  async unlock(){if(waiting())return;const p=val('pc');if(!p)return;err('Unlocking…');try{await finishUnlock(await openVault(p,'pw'))}catch{failed('That passcode is not right.')}},
+  async recover(){err('Unlocking…');try{const r=await openVault(val('rk').trim(),'rk');await finishUnlock(r);setupUI('You are back in. Choose a new passcode. Your old one still works until you do.',['lkOff','Keep my old passcode'])}catch{err('That key does not match.')}},
+  async ask(fm){if(waiting())return;err('Checking…');try{await passUnseal(val('pc'),V.pw)}catch{return failed('That passcode is not right.')}del(KT);
+    if(fm.dataset.next==='off'){await q;V=null;key=null;save();lkOff();render();toast('Passcode off. Records are no longer encrypted.')}else setupUI('This replaces your old passcode and your old recovery key.',['lkOff','Cancel'])},
+  async setup(){const a=val('p1'),k=val('key').trim();if(a.length<6)return err('Use 6 or more characters.');if(a!==val('p2'))return err('The two passcodes do not match.');if(k.length<16)return err('The recovery key needs 16 or more characters.');if(k===a)return err('Make the recovery key different from the passcode.');if(!$('ok').checked)return err('Save the recovery key, then tick the box.');
+    err('Encrypting…');const n=await makeVault(a,k);await q;V=n.meta;key=n.key;locked=false;genRec();save();await q;
+    if(broken||!JSON.parse(get(K2)||'{}').c)return err('This browser would not save. Nothing was changed.');
+    del(K1);del(KBAD);legacy=null;undo=null;lkOff();render();toast('Your records are now encrypted')},
+  async legacy(){if(waiting())return;if(await oldHash(val('pc'))===legacy.pin)legacyOpen();else failed('That PIN is not right.')},
+  async legacyRec(){if(waiting())return;const p=val('lp').trim(),a=val('lq').trim().toLowerCase().replace(/\s+/g,' ');if(p&&await oldHash('rp:'+p)===legacy.rp||a&&await oldHash('ra:'+a)===legacy.ra)legacyOpen();else failed('That does not match.')},
+  reset(){if(val('rz').trim().toUpperCase()==='RESET')eraseAll();else{$('rz').value='';$('rz').placeholder='Type RESET exactly'}}
+};
+
+/* Take in anything another tab saved. Runs before every action, so an old copy never overwrites a newer one. */
+async function sync(){
+  const now=get(K2);if(locked||broken||now===seen)return;if(!now)return location.reload();
+  const d=JSON.parse(now);if(!!d.enc!==!!V)return location.reload();
+  const s=normalise(d.enc?JSON.parse(tdc.decode(await unseal(key,d))):d);if(d.enc)V=d;S=s;seen=now;undo=null;
+}
+/* ---------- actions ---------- */
+const need=(a,m='Enter an amount above zero')=>a>0||(toast(m),false);
+const drop=(list,i,msg)=>undoable(msg,()=>{S[list]=S[list].filter(x=>x.id!==i)});
+const ACT={
+  go(t){tab=t;pending=null;render();scrollTo(0,0)},cur(){S.disp=S.disp==='GBP'?'GHS':'GBP';commit()},
+  mon(n){mon=shift(mon,+n);render()},today(){mon=thisMon();render()},gomon(m){mon=m;render();scrollTo(0,0)},
+  cat(c){tab='tx';query='';kind='exp';render();query=c;$('qs').value=c;$('list').innerHTML=entryList();scrollTo(0,0)},
+  verse(){vo++;render()},snooze(){S.snooze=ymd(new Date(Date.now()+7*864e5));commit()},store(m){S.storeMode=m;commit(m==='add'?'Storehouse entries are now counted':'Storehouse entries are not counted')},
+  add(){sheet()},edit(i){const t=S.tx.find(x=>x.id===i);if(t)sheet(t)},close:closeSheet,quick(s){const[cat,a]=s.split(':');sheet(null,{cat,amt:+a})},
+  delTx(i){const t=S.tx.find(x=>x.id===i);undoable('Entry deleted',()=>{debtShift(t,1);S.tx=S.tx.filter(x=>x!==t)})},
+  delRec(i){drop('rec',i,'It will no longer repeat')},undo(){$('toast').hidden=true;const u=undo;undo=null;u?.()},
+  rate(){const r=parseFloat(val('rt'));if(need(r,'Enter a rate above zero')){S.rate=r;commit(`£1 is now ₵${n2(r)} for new entries`)}},
+  open(){const a=num('ob');S.open=Number.isNaN(a)?null:{amt:a,cur:val('obc'),rate:S.rate};commit('Starting balance saved')},
+  setBud(){const a=num('ba');if(need(a)){S.bud[val('bc')]={amt:a,cur:val('bu')};commit('Budget set')}},delBud(c){undoable('Budget removed',()=>delete S.bud[c])},
+  addCat(){const c=val('nc').trim();if(!c)return toast('Enter a name');if(c==='__proto__'||c==='Income'||allCats().some(x=>x.toLowerCase()===c.toLowerCase()))return toast('That category already exists');S.cats.push(c);commit(`${c} added`)},
+  delCat(c){undoable(`${c} removed. Its entries stay.`,()=>{S.cats=S.cats.filter(x=>x!==c)})},
+  addGoal(){const a=num('ga'),n=val('gn').trim(),by=val('gb');if(!n)return toast('Name your goal');if(need(a,'Enter a target above zero')){S.goals.push({id:uid(),name:n,target:a,saved:Math.max(0,num('gs')||0),cur:val('gu'),by:/^20\d\d-(0[1-9]|1[0-2])$/.test(by)?by:''});commit('Goal added')}},
+  fund(i,s=1){const a=num('f'+i);if(need(a))undoable('Goal updated',()=>{const g=S.goals.find(x=>x.id===i);g.saved=r2(Math.max(0,g.saved+s*a))})},unfund(i){ACT.fund(i,-1)},delGoal(i){drop('goals',i,'Goal deleted')},
+  stAdd(){const a=num('sa'),w=val('sty')==='w',c=val('sc');if(!need(a))return;if(w&&cv(a,c)>pot(thisMon())+.005)return toast(`The storehouse holds ${f(pot(thisMon()))}`);const o={id:uid(),type:w?'wd':'exp',amt:a,cur:c,rate:S.rate,cat:'Savings',purpose:w?val('swp'):'',note:val('sn').trim(),date:td()};mon=thisMon();undoable(w?'Withdrawn to cash':'Stored',()=>S.tx.push(o))},
+  stDel(i){drop('store',i,'Storehouse entry deleted')},
+  addDebt(){const a=num('da'),n=val('dn').trim();if(!n)return toast('Name the debt');if(need(a)){S.debts.push({id:uid(),name:n,orig:a,bal:a,cur:val('du')});commit('Debt added')}},
+  pay(i){const d=S.debts.find(x=>x.id===i),a=Math.min(num('dp'+i),d.bal),log=$('dx'+i).checked;if(need(a))undoable(a>=d.bal?`${d.name} is paid off`:'Payment recorded',()=>{d.bal=r2(d.bal-a);if(log)S.tx.push({id:uid(),type:'exp',amt:a,cur:d.cur,rate:S.rate,cat:'Debt',note:d.name,purpose:'',date:td(),debtId:d.id})})},
+  delDebt(i){drop('debts',i,'Debt deleted')},note(){S.notes[mon]=val('jn');commit('Reflection saved')},
+  lock,lkOff,unlockUI,recover:recoverUI,legacyUI,legacyForgot:legacyForgotUI,setup(){setupUI('It encrypts everything stored on this device.',['lkOff','Cancel'])},chg(){askUI('chg')},off(){askUI('off')},
+  legacySkip(){legacy=null;locked=false;genRec();save();if(!broken)del(K1);lkOff();render()},
+  async copyKey(){try{await navigator.clipboard.writeText(val('key'));toast('Recovery key copied')}catch{$('key').select();toast('Select the key and copy it')}},
+  async dl(){const t=await backupText();if(t&&await saveFile(`budget-backup-${td()}.json`,t,'application/json'))backedUp('Backup made. Check that the file saved.')},
+  async copy(){const t=await backupText();if(!t)return;try{await navigator.clipboard.writeText(t);backedUp('Backup copied. Paste it somewhere safe.')}catch{const b=$('bk');b.hidden=false;b.value=t;b.select();toast('Select the text and copy it')}},
+  async csv(){const rows=[['Date','Type','Category','Purpose','Note','Amount','Currency','Cedis per pound'],...[...S.tx].sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,{exp:'Expense',inc:'Income',wd:'From savings'}[t.type],t.cat,t.purpose,t.note,t.amt.toFixed(2),t.cur,t.rate])];if(await saveFile(`budget-entries-${td()}.csv`,'\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv'))toast('Spreadsheet exported')},
+  read:readBackup,unread(){pending=null;render()},restore(){const p=pending;pending=null;tab='ov';mon=thisMon();undoable(`${p.tx.length} entries restored`,()=>{p.lockAfter=S.lockAfter;S=p;genRec()});scrollTo(0,0)},
+  erase(){if(val('rs').trim().toUpperCase()==='RESET')eraseAll();else toast('Type RESET to confirm')}
+};
+
+/* ---------- events ---------- */
+const stale=()=>!locked&&!broken&&get(K2)!==seen;
+document.addEventListener('click',async e=>{if(e.target.id==='sheet')return closeSheet();if(e.target.id==='rf')pickUntil=Date.now()+12e4;const b=e.target.closest('[data-act]');if(!b)return;if(stale())try{await sync()}catch{return location.reload()}ACT[b.dataset.act]?.(b.dataset.i)});
+document.addEventListener('submit',async e=>{e.preventDefault();if(e.target.id==='ef'){if(stale())try{await sync()}catch{return location.reload()}return saveEntry()}const b=e.submitter;if(b?.disabled)return;if(b)b.disabled=true;try{await FORMS[e.target.dataset.f]?.(e.target)}finally{if(b)b.disabled=false}});
+document.addEventListener('input',e=>{if(e.target.id==='qs'){query=e.target.value;$('list').innerHTML=entryList()}});
+document.addEventListener('change',e=>{const t=e.target;if(t.name==='ty')sheetType();if(t.id==='kd'){kind=t.value;$('list').innerHTML=entryList()}if(t.id==='sty')$('swp').hidden=t.value!=='w';if(t.id==='la'){S.lockAfter=+t.value;save();toast('Saved')}});
+$('sheet').addEventListener('cancel',e=>{e.preventDefault();closeSheet()});
+
+let hidAt=0,pickUntil=0,active=Date.now();
+document.addEventListener('visibilitychange',()=>{if(!V||locked)return;
+  if(document.hidden){hidAt=Date.now();document.body.classList.add('veil');if(!S.lockAfter&&Date.now()>pickUntil)lock()}
+  else{document.body.classList.remove('veil');if(hidAt&&Date.now()-hidAt>=Math.max(S.lockAfter*1000,1)&&Date.now()>pickUntil)lock();active=Date.now()}});
+for(const t of['pointerdown','keydown'])document.addEventListener(t,()=>active=Date.now(),true);
+setInterval(()=>{if(V&&!locked&&Date.now()>pickUntil&&(Date.now()-active>3e5||document.hidden&&Date.now()-hidAt>=S.lockAfter*1000))lock()},5000);
+/* Another tab changed the records: take its copy so neither overwrites the other. */
+addEventListener('storage',async e=>{if(e.key!==K2)return;if(locked)return location.reload();try{await sync();render()}catch{location.reload()}});
+
+/* ---------- start ---------- */
+function start(){
+  const a=get(K2),b=get(K1);let d=null,bad=false;
+  for(const s of[a,b])if(s&&!d)try{const o=JSON.parse(s);if(o&&(o.enc||Array.isArray(o.tx)))d=o;else bad=true}catch{bad=true}
+  if(bad){try{if(!get(KBAD))localStorage.setItem(KBAD,a||b)}catch{}setTimeout(()=>toast('Some saved data was damaged. A copy has been kept.'),300)}
+  seen=a;
+  if(d?.enc){V=d;locked=true;return unlockUI()}
+  if(d?.pin){legacy=d;locked=true;return legacyUI()}
+  if(d)S=normalise(d);
+  try{localStorage.setItem(KT+'x','1');localStorage.removeItem(KT+'x')}catch{broken=true;toast('This browser is not saving. Entries will be lost when you close it.')}
+  if(genRec()||(d&&!a))save();render();navigator.storage?.persist?.().catch(()=>{});
+}
+start();
+}
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
