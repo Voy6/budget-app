@@ -1,11 +1,12 @@
 {
 /* ---------- constants ---------- */
 const K1='budget-tracker-v1',K2='budget-tracker-v2',KT='budget-tracker-tries',KBAD='budget-tracker-damaged',ITER=600000;
-const CATS=['Food','Transport','Fuel','Seed','Bills','Debt','Tithe','Giving','Health','Shopping','Savings','Unexpected','Other'];
+const CATS=['Food','Transport','Fuel','Seed','Bills','Debt','Tithe','Offerings','Giving','Health','Shopping','Savings','Unexpected','Other'];
 const WP=['Marriage','Building','Emergency','Family','Other'];
 const SYM={GBP:'£',GHS:'₵'};
 /* Icons: Lucide, ISC licence */
-const IC={"house": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/> <path d=\"M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>",
+const IC={"gift": "<rect x=\"3\" y=\"8\" width=\"18\" height=\"4\" rx=\"1\"/> <path d=\"M12 8v13\"/> <path d=\"M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7\"/> <path d=\"M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5\"/>",
+"house": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/> <path d=\"M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>",
 "receipt-text": "<path d=\"M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z\"/> <path d=\"M14 8H8\"/> <path d=\"M16 12H8\"/> <path d=\"M13 16H8\"/>",
 "target": "<circle cx=\"12\" cy=\"12\" r=\"10\"/> <circle cx=\"12\" cy=\"12\" r=\"6\"/> <circle cx=\"12\" cy=\"12\" r=\"2\"/>",
 "sprout": "<path d=\"M7 20h10\"/> <path d=\"M10 20c5.5-2.5.8-6.4 3-10\"/> <path d=\"M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z\"/> <path d=\"M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z\"/>",
@@ -37,7 +38,7 @@ const IC={"house": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/> <pa
 "circle-check": "<circle cx=\"12\" cy=\"12\" r=\"10\"/> <path d=\"m9 12 2 2 4-4\"/>",
 "bell": "<path d=\"M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9\"/> <path d=\"M10.3 21a1.94 1.94 0 0 0 3.4 0\"/>",
 "plus": "<path d=\"M5 12h14\"/> <path d=\"M12 5v14\"/>"};
-const CAT=new Map(Object.entries({Food:['utensils',28],Transport:['bus',205],Fuel:['fuel',355],Seed:['sprout',110],Rent:['house',18],Bills:['lightbulb',46],Debt:['link',225],Tithe:['hand-coins',265],Giving:['hand-heart',335],Health:['heart-pulse',350],Shopping:['shopping-bag',300],Savings:['piggy-bank',160],Unexpected:['siren',10],Other:['sparkles',185],Income:['briefcase',145]}));
+const CAT=new Map(Object.entries({Food:['utensils',28],Transport:['bus',205],Fuel:['fuel',355],Seed:['sprout',110],Rent:['house',18],Bills:['lightbulb',46],Debt:['link',225],Tithe:['hand-coins',265],Offerings:['gift',285],Giving:['hand-heart',335],Health:['heart-pulse',350],Shopping:['shopping-bag',300],Savings:['piggy-bank',160],Unexpected:['siren',10],Other:['sparkles',185],Income:['briefcase',145]}));
 const VS=[['…take up the fifth part of the land of Egypt in the seven plenteous years.','Genesis 41:34'],['The rich ruleth over the poor, and the borrower is servant to the lender.','Proverbs 22:7'],['Owe no man any thing, but to love one another.','Romans 13:8'],['I know both how to be abased, and I know how to abound.','Philippians 4:12'],['I have learned, in whatsoever state I am, therewith to be content.','Philippians 4:11'],['There is treasure to be desired and oil in the dwelling of the wise; but a foolish man spendeth it up.','Proverbs 21:20'],['Go to the ant, thou sluggard; consider her ways, and be wise.','Proverbs 6:6'],['Honour the Lord with thy substance, and with the firstfruits of all thine increase.','Proverbs 3:9'],['He that is faithful in that which is least is faithful also in much.','Luke 16:10'],['The thoughts of the diligent tend only to plenteousness; but of every one that is hasty only to want.','Proverbs 21:5'],['But godliness with contentment is great gain.','1 Timothy 6:6'],['For where your treasure is, there will your heart be also.','Matthew 6:21'],['A good man leaveth an inheritance to his children’s children.','Proverbs 13:22']];
 const TABS={ov:['house','Home'],tx:['receipt-text','Entries'],bd:['target','Budgets'],gl:['sprout','Goals'],jo:['bird','Faith'],wm:['shield','Watchman']};
 
@@ -261,12 +262,12 @@ ${S.goals.map(g=>{const pc=Math.round(g.saved/g.target*100),rem=Math.max(0,g.tar
 
 function jo(){
   const t=mt(),yr=mon.slice(0,4),inY=S.tx.filter(x=>x.date.startsWith(yr)),inc=sm(t.filter(isInc)),cat=(l,c)=>sm(l.filter(x=>x.type==='exp'&&x.cat===c));
-  const tithe=cat(t,'Tithe'),off=cat(t,'Giving'),wd=sm(t.filter(isWd)),sv=r2(sm(t.filter(isSav))+sm(storeOn().filter(x=>x.date.startsWith(mon)))-wd),seeds=t.filter(x=>x.type==='exp'&&x.cat==='Seed');
+  const tithe=cat(t,'Tithe'),off=r2(cat(t,'Offerings')+cat(t,'Giving')),wd=sm(t.filter(isWd)),sv=r2(sm(t.filter(isSav))+sm(storeOn().filter(x=>x.date.startsWith(mon)))-wd),seeds=t.filter(x=>x.type==='exp'&&x.cat==='Seed');
   const w=new Map();for(const x of inY.filter(isWd))w.set(x.purpose||'Other',(w.get(x.purpose||'Other')||0)+tv(x));
   const p=pot(mon),avg=avgSpend(),cover=avg?p/avg:0,open=S.debts.filter(d=>d.bal>0).sort((a,b)=>cv(a.bal,a.cur)-cv(b.bal,b.cur)),done=S.debts.filter(d=>d.bal<=0);
   const moves=t.filter(x=>isSav(x)||isWd(x)).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
   return h`${monBar()}
-<div class="card"><h2>${svg('hand-coins')}First fruits</h2><p>“Honour the Lord with thy substance, and with the firstfruits of all thine increase.” (Proverbs 3:9)</p>${bar(inc?tithe/(inc*.1)*100:0)}<p>${f(tithe)} tithed of ${f(inc*.1)} (10% of income)${off?` · plus ${f(off)} in offerings`:''}</p>${inc*.1-tithe>.005?btn('quick',`Log ${f(inc*.1-tithe)} tithe`,'','Tithe:'+r2(inc*.1-tithe)):''}</div>
+<div class="card"><h2>${svg('hand-coins')}First fruits</h2><p>“Honour the Lord with thy substance, and with the firstfruits of all thine increase.” (Proverbs 3:9)</p>${bar(inc?tithe/(inc*.1)*100:0)}<p>${f(tithe)} tithed of ${f(inc*.1)} (10% of income)${off?` · plus ${f(off)} in offerings and giving`:''}</p>${inc*.1-tithe>.005?btn('quick',`Log ${f(inc*.1-tithe)} tithe`,'','Tithe:'+r2(inc*.1-tithe)):''}</div>
 <div class="card"><h2>${svg('wheat')}Joseph’s fifth</h2><p>“…take up the fifth part of the land of Egypt in the seven plenteous years.” (Genesis 41:34)</p>${bar(inc?sv/(inc*.2)*100:0)}<p>${f(sv)} stored of ${f(inc*.2)} (20% of this month’s income)${wd?` · ${f(wd)} drawn out`:''}</p>${inc*.2-sv>.005?btn('quick',`Store ${f(inc*.2-sv)}`,'','Savings:'+r2(inc*.2-sv)):''}</div>
 <div class="card"><h2>${svg('sprout')}Seed sown</h2><p>“…he which soweth bountifully shall reap also bountifully.” (2 Corinthians 9:6)</p><div class="big">${f(sm(seeds))}</div><p>${inc?Math.round(sm(seeds)/inc*100)+'% of this month’s income · ':''}${seeds.length} seed${seeds.length===1?'':'s'} sown this month · ${f(cat(inY,'Seed'))} sown this year</p></div>
 ${storeAsk()}
