@@ -136,7 +136,8 @@ dialog form>.pri{position:sticky;bottom:0;box-shadow:0 0 0 10px var(--card);min-
 #a{font:600 40px/1 var(--d);font-variant-numeric:lining-nums;text-align:center;padding:14px;min-height:72px}.amtrow select{min-height:72px}
 .cats{border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .cats label{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;padding:9px 0;border-radius:18px;border:2px solid transparent;font-size:12px;text-align:center;cursor:pointer;overflow-wrap:anywhere}
-.cats input{position:absolute;inset:0;opacity:0}.cats label:has(:checked){border-color:var(--ac);background:var(--in);font-weight:700}.cats label:has(:focus-visible){outline:3px solid var(--ac)}
+.cats label input{position:absolute;inset:0;opacity:0}
+.newc{display:flex;flex-direction:column;align-items:center;gap:5px;padding:9px 0;border:2px dashed var(--bd);border-radius:18px;background:none;font-size:12px;font-weight:400}.ncb{grid-column:1/-1}.cats label:has(:checked){border-color:var(--ac);background:var(--in);font-weight:700}.cats label:has(:focus-visible){outline:3px solid var(--ac)}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(160px + env(safe-area-inset-bottom,0px));background:light-dark(#10261c,#eef5ec);color:light-dark(#fff,#10261c);border-radius:18px;box-shadow:0 10px 30px rgba(0,0,0,.35);padding:8px 16px;display:flex;gap:10px;align-items:center;z-index:200;width:max-content;max-width:92%;font-size:15px;min-height:48px}
 #toast button{background:none;border:0;color:light-dark(#ffd060,#0f6b45)}
 [data-tab=ov].top0 #fab{visibility:hidden}

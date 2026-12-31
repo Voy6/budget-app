@@ -257,7 +257,7 @@ function bd(){const sp=byCat(mon,t=>t.type==='exp'),ks=Object.keys(S.bud),L=ks.r
   return h`${monBar()}${ks.length?h`<div class="card"><h2>All budgets</h2><div class="split"><span class="big">${f(U)}</span><span class="m">of ${f(L)}</span></div>${bar(U/L*100,U>L?'over':'')}</div>`:''}
 <div class="card">${ks.length?ks.map(k=>{const l=cv(S.bud[k].amt,S.bud[k].cur),s=sp.get(k)||0,o=s>l,sv=k==='Savings'||k==='Investments',near=!sv&&s>=l*.9;return h`<div><div class="split"><b>${icon(k)} ${k}</b><span class="amt">${f(s)} / ${f(l)}</span></div>${bar(s/l*100,sv?'':o?'over':near?'near':'')}<div class="split"><span class="m ${!sv&&o?'neg':''}">${sv?(s>=l?'Target reached':f(l-s)+' to reach your target'):o?'Over by '+f(s-l):f(l-s)+' left'}</span>${xb('delBud',k,`Remove ${k} budget`)}</div></div>`}):h`<p>No budgets set yet.</p>`}</div>
 <div class="card"><h2>Set a budget</h2><select id="bc" aria-label="Category">${opts(allCats())}</select><div class="row">${money('ba','Monthly limit')}${curSel('bu')}</div>${btn('setBud','Set budget','pri')}</div>
-<div class="card"><h2>Your own categories</h2><p>Add any you need, such as Rent, School fees or Remittance.</p><div class="row"><input id="nc" maxlength="40" placeholder="Category name" aria-label="Category name">${btn('addCat','Add','fit')}</div>${S.cats.length?h`<div class="chips">${S.cats.map(c=>h`<button data-act="delCat" data-i="${c}" aria-label="Remove ${c}">${c} ×</button>`)}</div>`:''}</div>`}
+<div class="card"><h2>Your own categories</h2><p>Add any you need, such as Rent, School fees or Remittance. You can also tap Add new when you log an expense.</p><div class="row"><input id="nc" maxlength="40" placeholder="Category name" aria-label="Category name">${btn('addCat','Add','fit')}</div>${S.cats.length?h`<div class="chips">${S.cats.map(c=>h`<button data-act="delCat" data-i="${c}" aria-label="Remove ${c}">${c} ×</button>`)}</div>`:''}</div>`}
 
 function gl(){const p=pot(thisMon()),as=S.goals.reduce((s,g)=>s+cv(g.saved,g.cur),0);
   return h`${S.goals.length?h`<div class="card"><h2>How your savings are shared</h2><p>You have ${f(p)} in savings.${as>p+.005?` Your goals add up to ${f(as)}, which is ${f(as-p)} more. Log the missing Savings entries, or lower a goal.`:` ${f(as)} is for goals and ${f(p-as)} is general savings.`}</p></div>`:''}
@@ -333,7 +333,7 @@ function sheet(e,preset={}){
   $('sheet').innerHTML=h`<form id="ef"><div class="split"><h2>${e?'Edit entry':'New entry'}</h2>${btn('close','×','x')}</div>
 <fieldset class="seg" aria-label="Type">${[['exp','Expense'],['inc','Income'],['wd','Take out']].map(([v,l])=>h`<label><input type="radio" name="ty" value="${v}"${x.type===v?h` checked`:''}>${l}</label>`)}</fieldset>
 <div class="row amtrow"><input id="a" type="number" inputmode="decimal" step="0.01" min="0.01" required placeholder="0.00" aria-label="Amount" value="${x.amt||''}">${curSel('c',x.cur)}</div>
-<fieldset class="cats" id="ct" aria-label="Category">${sheetCats(x.cat).map(c=>h`<label><input type="radio" name="ct" value="${c}"${c===x.cat?h` checked`:''}>${icon(c)}<span>${c}</span></label>`)}</fieldset>
+<fieldset class="cats" id="ct" aria-label="Category">${catGrid(x.cat)}</fieldset>
 <label class="f" id="gll">${S.goals.length?h`Which goal?<select id="gol">${opts([['','General savings, no goal'],...S.goals.map(g=>[g.id,`${g.name} (${fc(g.saved,g.cur)} of ${fc(g.target,g.cur)})`])],goalOf(x)?.id||'')}</select><span class="m">The goal moves by this amount too.</span>`:h`<span class="m">To save towards something, make a goal in the Goals tab first.</span>`}</label>
 <label class="f" id="srl">Take it from<select id="src">${opts([['Savings','Savings'],['Investments','Investments']],isInvOut(x)?'Investments':'Savings')}</select></label>
 <label class="f" id="wpl">What is it for?<select id="wp">${opts(WP,x.purpose)}</select></label>
@@ -345,6 +345,10 @@ ${e?'':h`<label class="chk"><input id="rpt" type="checkbox">Repeat every month</
   sheetType();$('sheet').showModal();if(!x.amt)$('a').focus();
 }
 const sheetCats=sel=>{const o=new Map();for(const t of S.tx)o.set(t.cat,(o.get(t.cat)||0)+1);return[...new Set([...allCats(),sel])].filter(c=>c!=='Income').sort((a,b)=>(o.get(b)||0)-(o.get(a)||0))};
+const catGrid=sel=>h`${sheetCats(sel).map(c=>h`<label><input type="radio" name="ct" value="${c}"${c===sel?h` checked`:''}>${icon(c)}<span>${c}</span></label>`)}<button type="button" class="newc" data-act="newCat">${tile('plus',80)}<span>Add new</span></button><div class="row ncb" id="ncb" hidden><input id="ncs" maxlength="40" placeholder="Name, such as Hair" aria-label="New category name">${btn('saveCat','Add','fit')}</div>`;
+/* Adds a category, or finds the one already there under that name. Returns the name to use. */
+function makeCat(n){n=n.trim().replace(/\s+/g,' ');if(!n)return toast('Enter a name');if(n==='__proto__'||n.toLowerCase()==='income')return toast('Choose a different name');
+  const had=allCats().find(x=>x.toLowerCase()===n.toLowerCase());if(!had)S.cats.push(n);return{name:had||n,had:!!had}}
 const sheetType=()=>{const t=document.querySelector('[name=ty]:checked').value;$('ct').hidden=t!=='exp';$('srl').hidden=t!=='wd';$('gll').hidden=!(t==='wd'&&val('src')==='Savings'||t==='exp'&&document.querySelector('[name=ct]:checked')?.value==='Savings');$('wpl').hidden=t!=='wd'};
 function closeSheet(){editId=null;$('sheet').close();$('sheet').innerHTML=''}
 function saveEntry(){
@@ -454,7 +458,9 @@ const ACT={
   rate(){const r=parseFloat(val('rt'));if(need(r,'Enter a rate above zero')){S.rate=r;commit(`£1 is now ₵${n2(r)} for new entries`)}},
   open(){const a=num('ob');S.open=Number.isNaN(a)?null:{amt:a,cur:val('obc'),rate:S.rate};commit('Starting balance saved')},
   setBud(){const a=num('ba');if(need(a)){S.bud[val('bc')]={amt:a,cur:val('bu')};commit('Budget set')}},delBud(c){undoable('Budget removed',()=>delete S.bud[c])},
-  addCat(){const c=val('nc').trim();if(!c)return toast('Enter a name');if(c==='__proto__'||c==='Income'||allCats().some(x=>x.toLowerCase()===c.toLowerCase()))return toast('That category already exists');S.cats.push(c);commit(`${c} added`)},
+  addCat(){const c=makeCat(val('nc'));if(c)c.had?toast('That category already exists'):commit(`${c.name} added`)},
+  newCat(){$('ncb').hidden=false;$('ncs').focus();$('ncb').scrollIntoView({block:'center'})},
+  saveCat(){const c=makeCat(val('ncs'));if(!c)return;if(!c.had)commit();$('ct').innerHTML=catGrid(c.name);sheetType();toast(c.had?`${c.name} was already there, so it is selected`:`${c.name} added`);document.querySelector('[name=ct]:checked').parentElement.scrollIntoView({block:'center'})},
   delCat(c){undoable(`${c} removed. Its entries stay.`,()=>{S.cats=S.cats.filter(x=>x!==c)})},
   addGoal(){const a=num('ga'),n=val('gn').trim(),by=val('gb');if(!n)return toast('Name your goal');if(need(a,'Enter a target above zero')){S.goals.push({id:uid(),name:n,target:a,saved:Math.max(0,num('gs')||0),cur:val('gu'),by:/^20\d\d-(0[1-9]|1[0-2])$/.test(by)?by:''});commit('Goal added')}},
   fund(i,s=1){const a=num('f'+i),g=S.goals.find(x=>x.id===i),log=$('gx'+i).checked;if(!need(a))return;
@@ -485,6 +491,7 @@ const ACT={
 const stale=()=>!locked&&!broken&&get(K2)!==seen;
 document.addEventListener('click',async e=>{if(e.target.id==='sheet')return closeSheet();if(e.target.id==='rf')pickUntil=Date.now()+12e4;const b=e.target.closest('[data-act]');if(!b)return;if(stale())try{await sync()}catch{return location.reload()}ACT[b.dataset.act]?.(b.dataset.i)});
 document.addEventListener('submit',async e=>{e.preventDefault();if(e.target.id==='ef'){if(stale())try{await sync()}catch{return location.reload()}return saveEntry()}const b=e.submitter;if(b?.disabled)return;if(b)b.disabled=true;try{await FORMS[e.target.dataset.f]?.(e.target)}finally{if(b)b.disabled=false}});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='ncs'){e.preventDefault();ACT.saveCat()}});
 document.addEventListener('input',e=>{if(e.target.id==='qs'){query=e.target.value;$('list').innerHTML=entryList()}});
 document.addEventListener('change',e=>{const t=e.target;if(t.name==='ty'||t.name==='ct'||t.id==='src')sheetType();if(t.id==='kd'){kind=t.value;$('list').innerHTML=entryList()}if(t.id==='sty')$('swp').hidden=t.value!=='w';if(t.id==='la'){S.lockAfter=+t.value;save();toast('Saved')}});
 $('sheet').addEventListener('cancel',e=>{e.preventDefault();closeSheet()});
