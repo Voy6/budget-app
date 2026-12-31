@@ -73,10 +73,10 @@ function normalise(d){
   const month=x=>/^20\d\d-(0[1-9]|1[0-2])$/.test(x)?x:null,type=x=>['exp','inc','wd'].includes(x)?x:'exp';
   s.rate=rate(d.rate);s.disp=cur(d.disp);
   for(const t of arr(d.tx)){if(!t||!date(t.date)||!(n(t.amt)>0))continue;
-    s.tx.push({id:id(t.id),type:type(t.type),amt:n(t.amt),cur:cur(t.cur),rate:rate(t.rate),cat:str(t.cat,40)||'Other',note:str(t.note),purpose:str(t.purpose,40),date:t.date,rid:ref(t.rid),debtId:ref(t.debtId)})}
+    s.tx.push({id:id(t.id),type:type(t.type),amt:n(t.amt),cur:cur(t.cur),rate:rate(t.rate),cat:str(t.cat,40)||'Other',note:str(t.note),purpose:str(t.purpose,40),date:t.date,rid:ref(t.rid),debtId:ref(t.debtId),goalId:ref(t.goalId)})}
   for(const[c,b]of Object.entries(d.bud||{}))if(c!=='__proto__'&&b&&n(b.amt)>0)s.bud[str(c,40)]={amt:n(b.amt),cur:cur(b.cur)};
   for(const g of arr(d.goals))if(g&&n(g.target)>0)s.goals.push({id:id(g.id),name:str(g.name)||'Goal',target:n(g.target),saved:Math.max(0,n(g.saved)),cur:cur(g.cur),by:month(g.by)||''});
-  for(const r of arr(d.rec))if(r&&n(r.amt)>0&&month(r.last))s.rec.push({id:id(r.id),type:type(r.type),amt:n(r.amt),cur:cur(r.cur),cat:str(r.cat,40)||'Other',note:str(r.note),purpose:str(r.purpose,40),day:Math.min(31,Math.max(1,Math.round(n(r.day))||1)),last:r.last});
+  for(const r of arr(d.rec))if(r&&n(r.amt)>0&&month(r.last))s.rec.push({id:id(r.id),type:type(r.type),amt:n(r.amt),cur:cur(r.cur),cat:str(r.cat,40)||'Other',note:str(r.note),purpose:str(r.purpose,40),day:Math.min(31,Math.max(1,Math.round(n(r.day))||1)),last:r.last,goalId:ref(r.goalId)});
   for(const x of arr(d.store))if(x&&date(x.date)&&n(x.amt))s.store.push({id:id(x.id),date:x.date,amt:n(x.amt),cur:cur(x.cur),rate:rate(x.rate),note:str(x.note)});
   for(const x of arr(d.debts))if(x&&n(x.orig)>0)s.debts.push({id:id(x.id),name:str(x.name)||'Debt',orig:n(x.orig),bal:Math.min(n(x.orig),Math.max(0,n(x.bal))),cur:cur(x.cur)});
   for(const[m,t]of Object.entries(d.notes||{}))if(month(m)&&str(t))s.notes[m]=str(t,20000);
@@ -149,8 +149,12 @@ const pot=m=>{const t=S.tx.filter(x=>x.date.slice(0,7)<=m);return r2(sm(t.filter
 function byCat(m,test){const o=new Map();for(const t of inMon(m))if(test(t))o.set(t.cat,(o.get(t.cat)||0)+tv(t));return o}
 function avgSpend(){const v=[1,2,3].map(i=>sm(inMon(shift(mon,-i)).filter(isLiv))).filter(x=>x>0);return v.length?v.reduce((a,b)=>a+b,0)/v.length:0}
 const allCats=()=>[...new Set([...CATS,...S.cats,...Object.keys(S.bud),...S.tx.filter(t=>t.type==='exp').map(t=>t.cat)])];
-function genRec(){let n=0;const now=td();for(const r of S.rec)for(;;){const m=shift(r.last,1),dt=m+'-'+p2(Math.min(r.day,dim(m)));if(dt>now)break;S.tx.push({id:uid(),type:r.type,amt:r.amt,cur:r.cur,rate:S.rate,cat:r.cat,note:r.note,purpose:r.purpose,date:dt,rid:r.id});r.last=m;n++}return n}
+function genRec(){let n=0;const now=td();for(const r of S.rec)for(;;){const m=shift(r.last,1),dt=m+'-'+p2(Math.min(r.day,dim(m)));if(dt>now)break;const t={id:uid(),type:r.type,amt:r.amt,cur:r.cur,rate:S.rate,cat:r.cat,note:r.note,purpose:r.purpose,date:dt,rid:r.id,goalId:r.goalId};S.tx.push(t);goalShift(t,1);r.last=m;n++}return n}
 const upcoming=()=>{const m=thisMon();return S.rec.filter(r=>shift(r.last,1)===m).map(r=>({...r,rate:S.rate,date:m+'-'+p2(Math.min(r.day,dim(m)))})).sort((a,b)=>a.date.localeCompare(b.date))};
+/* A savings entry can belong to a goal. Adding, editing or deleting the entry moves the goal by the same amount. */
+const goalOf=t=>t.goalId&&(isSav(t)||isWd(t))?S.goals.find(g=>g.id===t.goalId):null;
+const inCur=(t,c)=>t.cur===c?t.amt:t.cur==='GBP'?t.amt*(t.rate||S.rate):t.amt/(t.rate||S.rate);
+function goalShift(t,sign){const g=goalOf(t);if(g)g.saved=r2(Math.max(0,g.saved+sign*(isWd(t)?-1:1)*inCur(t,g.cur)))}
 /* A debt payment entry and its debt move together. */
 function debtShift(t,sign){const d=t.debtId&&S.debts.find(x=>x.id===t.debtId);if(d)d.bal=r2(Math.min(d.orig,Math.max(0,d.bal+sign*t.amt)))}
 
@@ -235,11 +239,11 @@ ${verse()}
 
 function entryList(){
   const s=query.trim().toLowerCase(),base=s?S.tx:inMon();
-  const t=base.filter(x=>(kind==='all'||(kind==='sav'?isSav(x)||isWd(x):x.type===kind))&&(!s||[x.cat,x.note,x.purpose,x.amt.toFixed(2),x.date].join(' ').toLowerCase().includes(s))).sort((a,b)=>b.date.localeCompare(a.date));
+  const t=base.filter(x=>(kind==='all'||(kind==='sav'?isSav(x)||isWd(x):x.type===kind))&&(!s||[x.cat,x.note,x.purpose,goalOf(x)?.name,x.amt.toFixed(2),x.date].join(' ').toLowerCase().includes(s))).sort((a,b)=>b.date.localeCompare(a.date));
   if(!t.length)return h`<div class="card"><p>${s?'No entries match in any month.':'Nothing logged this month. Tap + Add to start.'}</p></div>`;
   let d='';const list=t.slice(0,300);
   return h`<div class="card"><p>${t.length} ${t.length===1?'entry':'entries'}${s?' across all months':''} · in ${f(sm(t.filter(isInc)))} · out ${f(sm(t.filter(isLiv)))}</p>${list.map(x=>{const head=x.date!==d?h`<div class="dayh">${dfmt(d=x.date,{weekday:'short',day:'numeric',month:'short',year:s?'numeric':undefined})}</div>`:'';
-  return h`${head}<div class="li"><button class="g" data-act="edit" data-i="${x.id}">${isWd(x)?tile('undo-2',160):icon(isInc(x)?'Income':x.cat)}<span class="g"><b>${isWd(x)?'From savings':x.cat}</b> <span class="m">${x.note}${isWd(x)&&x.purpose?` (${x.purpose})`:''}${x.rid?' · repeats':''}</span></span><span class="amt ${x.type==='exp'?'neg':'pos'}">${x.type==='exp'?'−':'+'}${fc(x.amt,x.cur)}</span></button>${xb('delTx',x.id,`Delete ${x.cat} ${fc(x.amt,x.cur)}`)}</div>`})}${t.length>300?h`<p>Showing the newest 300. Search to narrow it down.</p>`:''}</div>`}
+  return h`${head}<div class="li"><button class="g" data-act="edit" data-i="${x.id}">${isWd(x)?tile('undo-2',160):icon(isInc(x)?'Income':x.cat)}<span class="g"><b>${isWd(x)?'From savings':x.cat}</b> <span class="m">${x.note}${goalOf(x)?` · ${goalOf(x).name}`:''}${isWd(x)&&x.purpose?` (${x.purpose})`:''}${x.rid?' · repeats':''}</span></span><span class="amt ${x.type==='exp'?'neg':'pos'}">${x.type==='exp'?'−':'+'}${fc(x.amt,x.cur)}</span></button>${xb('delTx',x.id,`Delete ${x.cat} ${fc(x.amt,x.cur)}`)}</div>`})}${t.length>300?h`<p>Showing the newest 300. Search to narrow it down.</p>`:''}</div>`}
 function tx(){return h`${monBar()}<div class="row" style="margin-bottom:14px"><input id="qs" type="search" placeholder="Search every month" aria-label="Search entries" value="${query}"><select id="kd" class="fit" aria-label="Show">${opts([['all','All'],['exp','Expenses'],['inc','Income'],['sav','Savings']],kind)}</select></div><div id="list">${entryList()}</div>
 ${S.rec.length?h`<div class="card"><h2>Repeats monthly</h2>${S.rec.map(r=>h`<div class="li">${tile('repeat',185)}<span class="g"><b>${r.cat}</b> <span class="m">${r.note}<br>Day ${r.day} each month</span></span><span class="amt">${r.type==='exp'?'−':'+'}${fc(r.amt,r.cur)}</span>${xb('delRec',r.id,`Stop repeating ${r.cat}`)}</div>`)}</div>`:''}`}
 
@@ -250,9 +254,9 @@ function bd(){const sp=byCat(mon,t=>t.type==='exp'),ks=Object.keys(S.bud),L=ks.r
 <div class="card"><h2>Your own categories</h2><p>Add any you need, such as Rent, School fees or Remittance.</p><div class="row"><input id="nc" maxlength="40" placeholder="Category name" aria-label="Category name">${btn('addCat','Add','fit')}</div>${S.cats.length?h`<div class="chips">${S.cats.map(c=>h`<button data-act="delCat" data-i="${c}" aria-label="Remove ${c}">${c} ×</button>`)}</div>`:''}</div>`}
 
 function gl(){const p=pot(thisMon()),as=S.goals.reduce((s,g)=>s+cv(g.saved,g.cur),0);
-  return h`${S.goals.length?h`<div class="card"><h2>Savings and goals</h2><p>Your savings balance is ${f(p)}. Your goals say ${f(as)} is set aside.${as>p+.005?` That is ${f(as-p)} more than your savings show. Log the missing Savings entries, or lower a goal.`:` ${f(p-as)} has no goal yet.`}</p></div>`:''}
+  return h`${S.goals.length?h`<div class="card"><h2>How your savings are shared</h2><p>You have ${f(p)} in savings.${as>p+.005?` Your goals add up to ${f(as)}, which is ${f(as-p)} more. Log the missing Savings entries, or lower a goal.`:` ${f(as)} is for goals and ${f(p-as)} is general savings.`}</p></div>`:''}
 ${S.goals.map(g=>{const pc=Math.round(g.saved/g.target*100),rem=Math.max(0,g.target-g.saved);let n=0;if(g.by){const[a,b]=g.by.split('-').map(Number),d=new Date();n=(a-d.getFullYear())*12+b-d.getMonth()}
-  return h`<div class="card"><div class="split"><h2>${g.name}</h2>${xb('delGoal',g.id,`Delete ${g.name}`)}</div>${bar(pc)}<p>${fc(g.saved,g.cur)} of ${fc(g.target,g.cur)} (${pc}%)${!rem?' · Reached. Give thanks.':g.by?n>0?` · Set aside ${fc(rem/n,g.cur)} a month to finish by ${dfmt(g.by,{month:'long',year:'numeric'})}`:` · The ${dfmt(g.by,{month:'long',year:'numeric'})} date has passed`:''}</p><div class="row">${money('f'+g.id,'Amount')}${btn('fund','Add','fit',g.id)}${btn('unfund','Take out','fit',g.id)}</div></div>`})}
+  return h`<div class="card"><div class="split"><h2>${g.name}</h2>${xb('delGoal',g.id,`Delete ${g.name}`)}</div>${bar(pc)}<p>${fc(g.saved,g.cur)} of ${fc(g.target,g.cur)} (${pc}%)${!rem?' · Reached. Give thanks.':g.by?n>0?` · Set aside ${fc(rem/n,g.cur)} a month to finish by ${dfmt(g.by,{month:'long',year:'numeric'})}`:` · The ${dfmt(g.by,{month:'long',year:'numeric'})} date has passed`:''}</p><div class="row">${money('f'+g.id,'Amount')}${btn('fund','Add','fit',g.id)}${btn('unfund','Take out','fit',g.id)}</div><label class="chk"><input type="checkbox" id="gx${g.id}" checked>Move the money too, between my cash and savings</label></div>`})}
 <div class="card"><h2>New goal</h2><input id="gn" placeholder="Goal name" aria-label="Goal name" maxlength="200"><div class="row">${money('ga','Target')}${curSel('gu')}</div>${money('gs','Already saved (optional)')}<label class="f">Finish by (optional)<input id="gb" type="month" min="${thisMon()}" placeholder="YYYY-MM"></label>${btn('addGoal','Add goal','pri')}</div>`}
 
 function jo(){
@@ -315,6 +319,7 @@ function sheet(e,preset={}){
 <fieldset class="seg" aria-label="Type">${[['exp','Expense'],['inc','Income'],['wd','From savings']].map(([v,l])=>h`<label><input type="radio" name="ty" value="${v}"${x.type===v?h` checked`:''}>${l}</label>`)}</fieldset>
 <div class="row amtrow"><input id="a" type="number" inputmode="decimal" step="0.01" min="0.01" required placeholder="0.00" aria-label="Amount" value="${x.amt||''}">${curSel('c',x.cur)}</div>
 <fieldset class="cats" id="ct" aria-label="Category">${sheetCats(x.cat).map(c=>h`<label><input type="radio" name="ct" value="${c}"${c===x.cat?h` checked`:''}>${icon(c)}<span>${c}</span></label>`)}</fieldset>
+<label class="f" id="gll">${S.goals.length?h`Which goal?<select id="gol">${opts([['','General savings, no goal'],...S.goals.map(g=>[g.id,`${g.name} (${fc(g.saved,g.cur)} of ${fc(g.target,g.cur)})`])],goalOf(x)?.id||'')}</select><span class="m">The goal moves by this amount too.</span>`:h`<span class="m">To save towards something, make a goal in the Goals tab first.</span>`}</label>
 <label class="f" id="wpl">What is it for?<select id="wp">${opts(WP,x.purpose)}</select></label>
 <label class="f">Note<input id="nt" maxlength="200" placeholder="Optional" value="${x.note||''}"></label>
 <label class="f">Date<input id="dt" type="date" required value="${x.date}"></label>
@@ -324,19 +329,20 @@ ${e?'':h`<label class="chk"><input id="rpt" type="checkbox">Repeat every month</
   sheetType();$('sheet').showModal();if(!x.amt)$('a').focus();
 }
 const sheetCats=sel=>{const o=new Map();for(const t of S.tx)o.set(t.cat,(o.get(t.cat)||0)+1);return[...new Set([...allCats(),sel])].filter(c=>c!=='Income').sort((a,b)=>(o.get(b)||0)-(o.get(a)||0))};
-const sheetType=()=>{const t=document.querySelector('[name=ty]:checked').value;$('ct').hidden=t!=='exp';$('wpl').hidden=t!=='wd'};
+const sheetType=()=>{const t=document.querySelector('[name=ty]:checked').value;$('ct').hidden=t!=='exp';$('gll').hidden=!(t==='wd'||t==='exp'&&document.querySelector('[name=ct]:checked')?.value==='Savings');$('wpl').hidden=t!=='wd'};
 function closeSheet(){editId=null;$('sheet').close();$('sheet').innerHTML=''}
 function saveEntry(){
   const amt=num('a');if(!(amt>0))return toast('Enter an amount above zero');
   const type=document.querySelector('[name=ty]:checked').value,rt=parseFloat(val('er')),date=val('dt');if(!/^\d{4}-\d\d-\d\d$/.test(date))return toast('Choose a date');
-  const o={type,amt,cur:val('c'),rate:rt>0?rt:S.rate,cat:type==='inc'?'Income':type==='wd'?'Savings':document.querySelector('[name=ct]:checked')?.value||'Other',purpose:type==='wd'?val('wp'):'',note:val('nt').trim(),date};
+  const o={type,amt,cur:val('c'),rate:rt>0?rt:S.rate,cat:type==='inc'?'Income':type==='wd'?'Savings':document.querySelector('[name=ct]:checked')?.value||'Other',purpose:type==='wd'?val('wp'):'',note:val('nt').trim(),date,goalId:$('gll').hidden?undefined:val('gol')||undefined};
   const e=editId&&S.tx.find(t=>t.id===editId),again=$('rpt')?.checked,was=!!editId;
   if(was&&!e){closeSheet();return toast('That entry was removed in another tab')}
+  const g=goalOf(o);if(g&&type==='wd'){const held=g.saved+(e&&e.goalId===g.id&&isWd(e)?inCur(e,g.cur):0);if(inCur(o,g.cur)>held+.005)return toast(`${g.name} holds ${fc(held,g.cur)}`)}
   closeSheet();mon=date.slice(0,7);const fresh=!e&&!tended().has(td());if(fresh){grew=true;if(tab==='ov'){mon=thisMon();scrollTo(0,0)}}
   undoable(e?'Changes saved':fresh?grown():'Entry added',()=>{
     if(!e&&!S.days.includes(td()))S.days.push(td());
-    if(e){debtShift(e,1);if(e.debtId&&(o.type!=='exp'||o.cat!=='Debt'||o.cur!==e.cur))delete e.debtId;Object.assign(e,o);debtShift(e,-1)}
-    else{const t={id:uid(),...o};S.tx.push(t);if(again){const r={id:uid(),type:o.type,amt,cur:o.cur,cat:o.cat,note:o.note,purpose:o.purpose,day:+date.slice(8),last:date.slice(0,7)};t.rid=r.id;S.rec.push(r);genRec()}}
+    if(e){debtShift(e,1);goalShift(e,-1);if(e.debtId&&(o.type!=='exp'||o.cat!=='Debt'||o.cur!==e.cur))delete e.debtId;Object.assign(e,o);debtShift(e,-1);goalShift(e,1)}
+    else{const t={id:uid(),...o};S.tx.push(t);goalShift(t,1);if(again){const r={id:uid(),type:o.type,amt,cur:o.cur,cat:o.cat,note:o.note,purpose:o.purpose,day:+date.slice(8),last:date.slice(0,7),goalId:o.goalId};t.rid=r.id;S.rec.push(r);genRec()}}
   });
 }
 
@@ -427,7 +433,7 @@ const ACT={
   cat(c){tab='tx';query='';kind='exp';render();query=c;$('qs').value=c;$('list').innerHTML=entryList();scrollTo(0,0)},
   verse(){vo++;render()},snooze(){S.snooze=ymd(new Date(Date.now()+7*864e5));commit()},store(m){S.storeMode=m;commit(m==='add'?'Storehouse entries are now counted':'Storehouse entries are not counted')},
   add(){sheet()},pick(c){sheet(null,{cat:c})},nospend(){const m=grown();grew=true;scrollTo(0,0);undoable(m,()=>S.days.push(td()))},edit(i){const t=S.tx.find(x=>x.id===i);if(t)sheet(t)},close:closeSheet,quick(s){const[cat,a]=s.split(':');sheet(null,{cat,amt:+a})},
-  delTx(i){const t=S.tx.find(x=>x.id===i);undoable('Entry deleted',()=>{debtShift(t,1);S.tx=S.tx.filter(x=>x!==t)})},
+  delTx(i){const t=S.tx.find(x=>x.id===i);undoable('Entry deleted',()=>{debtShift(t,1);goalShift(t,-1);S.tx=S.tx.filter(x=>x!==t)})},
   delRec(i){drop('rec',i,'It will no longer repeat')},undo(){$('toast').hidden=true;const u=undo;undo=null;u?.()},
   rate(){const r=parseFloat(val('rt'));if(need(r,'Enter a rate above zero')){S.rate=r;commit(`£1 is now ₵${n2(r)} for new entries`)}},
   open(){const a=num('ob');S.open=Number.isNaN(a)?null:{amt:a,cur:val('obc'),rate:S.rate};commit('Starting balance saved')},
@@ -435,7 +441,11 @@ const ACT={
   addCat(){const c=val('nc').trim();if(!c)return toast('Enter a name');if(c==='__proto__'||c==='Income'||allCats().some(x=>x.toLowerCase()===c.toLowerCase()))return toast('That category already exists');S.cats.push(c);commit(`${c} added`)},
   delCat(c){undoable(`${c} removed. Its entries stay.`,()=>{S.cats=S.cats.filter(x=>x!==c)})},
   addGoal(){const a=num('ga'),n=val('gn').trim(),by=val('gb');if(!n)return toast('Name your goal');if(need(a,'Enter a target above zero')){S.goals.push({id:uid(),name:n,target:a,saved:Math.max(0,num('gs')||0),cur:val('gu'),by:/^20\d\d-(0[1-9]|1[0-2])$/.test(by)?by:''});commit('Goal added')}},
-  fund(i,s=1){const a=num('f'+i);if(need(a))undoable('Goal updated',()=>{const g=S.goals.find(x=>x.id===i);g.saved=r2(Math.max(0,g.saved+s*a))})},unfund(i){ACT.fund(i,-1)},delGoal(i){drop('goals',i,'Goal deleted')},
+  fund(i,s=1){const a=num('f'+i),g=S.goals.find(x=>x.id===i),log=$('gx'+i).checked;if(!need(a))return;
+    if(s<0&&a>g.saved+.005)return toast(`${g.name} holds ${fc(g.saved,g.cur)}`);
+    if(s<0&&log&&cv(a,g.cur)>pot(thisMon())+.005)return toast(`Your savings hold ${f(pot(thisMon()))}. Untick the box to change the goal alone.`);
+    undoable(s>0?`Added to ${g.name}`:`Taken out of ${g.name}`,()=>{if(!log){g.saved=r2(g.saved+s*a);return}
+      const t={id:uid(),type:s>0?'exp':'wd',amt:a,cur:g.cur,rate:S.rate,cat:'Savings',note:'',purpose:s>0?'':'Other',date:td(),goalId:g.id};S.tx.push(t);goalShift(t,1)})},unfund(i){ACT.fund(i,-1)},delGoal(i){drop('goals',i,'Goal deleted')},
   stAdd(){const a=num('sa'),w=val('sty')==='w',c=val('sc');if(!need(a))return;if(w&&cv(a,c)>pot(thisMon())+.005)return toast(`The storehouse holds ${f(pot(thisMon()))}`);const o={id:uid(),type:w?'wd':'exp',amt:a,cur:c,rate:S.rate,cat:'Savings',purpose:w?val('swp'):'',note:val('sn').trim(),date:td()};mon=thisMon();undoable(w?'Withdrawn to cash':'Stored',()=>S.tx.push(o))},
   stDel(i){drop('store',i,'Storehouse entry deleted')},
   addDebt(){const a=num('da'),n=val('dn').trim();if(!n)return toast('Name the debt');if(need(a)){S.debts.push({id:uid(),name:n,orig:a,bal:a,cur:val('du')});commit('Debt added')}},
@@ -448,7 +458,7 @@ const ACT={
   async copyKey(){try{await navigator.clipboard.writeText(val('key'));toast('Recovery key copied')}catch{$('key').select();toast('Select the key and copy it')}},
   async dl(){const t=await backupText();if(t&&await saveFile(`budget-backup-${td()}.json`,t,'application/json'))backedUp('Backup made. Check that the file saved.')},
   async copy(){const t=await backupText();if(!t)return;try{await navigator.clipboard.writeText(t);backedUp('Backup copied. Paste it somewhere safe.')}catch{const b=$('bk');b.hidden=false;b.value=t;b.select();toast('Select the text and copy it')}},
-  async csv(){const rows=[['Date','Type','Category','Purpose','Note','Amount','Currency','Cedis per pound'],...[...S.tx].sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,{exp:'Expense',inc:'Income',wd:'From savings'}[t.type],t.cat,t.purpose,t.note,t.amt.toFixed(2),t.cur,t.rate])];if(await saveFile(`budget-entries-${td()}.csv`,'\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv'))toast('Spreadsheet exported')},
+  async csv(){const rows=[['Date','Type','Category','Purpose','Note','Amount','Currency','Cedis per pound','Goal'],...[...S.tx].sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,{exp:'Expense',inc:'Income',wd:'From savings'}[t.type],t.cat,t.purpose,t.note,t.amt.toFixed(2),t.cur,t.rate,goalOf(t)?.name||''])];if(await saveFile(`budget-entries-${td()}.csv`,'\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv'))toast('Spreadsheet exported')},
   read:readBackup,unread(){pending=null;render()},restore(){const p=pending;pending=null;tab='ov';mon=thisMon();undoable(`${p.tx.length} entries restored`,()=>{p.lockAfter=S.lockAfter;S=p;genRec()});scrollTo(0,0)},
   erase(){if(val('rs').trim().toUpperCase()==='RESET')eraseAll();else toast('Type RESET to confirm')}
 };
@@ -458,7 +468,7 @@ const stale=()=>!locked&&!broken&&get(K2)!==seen;
 document.addEventListener('click',async e=>{if(e.target.id==='sheet')return closeSheet();if(e.target.id==='rf')pickUntil=Date.now()+12e4;const b=e.target.closest('[data-act]');if(!b)return;if(stale())try{await sync()}catch{return location.reload()}ACT[b.dataset.act]?.(b.dataset.i)});
 document.addEventListener('submit',async e=>{e.preventDefault();if(e.target.id==='ef'){if(stale())try{await sync()}catch{return location.reload()}return saveEntry()}const b=e.submitter;if(b?.disabled)return;if(b)b.disabled=true;try{await FORMS[e.target.dataset.f]?.(e.target)}finally{if(b)b.disabled=false}});
 document.addEventListener('input',e=>{if(e.target.id==='qs'){query=e.target.value;$('list').innerHTML=entryList()}});
-document.addEventListener('change',e=>{const t=e.target;if(t.name==='ty')sheetType();if(t.id==='kd'){kind=t.value;$('list').innerHTML=entryList()}if(t.id==='sty')$('swp').hidden=t.value!=='w';if(t.id==='la'){S.lockAfter=+t.value;save();toast('Saved')}});
+document.addEventListener('change',e=>{const t=e.target;if(t.name==='ty'||t.name==='ct')sheetType();if(t.id==='kd'){kind=t.value;$('list').innerHTML=entryList()}if(t.id==='sty')$('swp').hidden=t.value!=='w';if(t.id==='la'){S.lockAfter=+t.value;save();toast('Saved')}});
 $('sheet').addEventListener('cancel',e=>{e.preventDefault();closeSheet()});
 
 let hidAt=0,pickUntil=0,active=Date.now();
