@@ -1,11 +1,12 @@
 {
 /* ---------- constants ---------- */
 const K1='budget-tracker-v1',K2='budget-tracker-v2',KT='budget-tracker-tries',KBAD='budget-tracker-damaged',ITER=600000;
-const CATS=['Food','Transport','Fuel','Seed','Bills','Debt','Tithe','Offerings','Giving','Health','Shopping','Savings','Unexpected','Other'];
+const CATS=['Food','Transport','Fuel','Seed','Bills','Debt','Tithe','Offerings','Giving','Health','Shopping','Savings','Investments','Unexpected','Other'];
 const WP=['Marriage','Building','Emergency','Family','Other'];
 const SYM={GBP:'£',GHS:'₵'};
 /* Icons: Lucide, ISC licence */
-const IC={"gift": "<rect x=\"3\" y=\"8\" width=\"18\" height=\"4\" rx=\"1\"/> <path d=\"M12 8v13\"/> <path d=\"M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7\"/> <path d=\"M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5\"/>",
+const IC={"trending-up": "<polyline points=\"22 7 13.5 15.5 8.5 10.5 2 17\"/> <polyline points=\"16 7 22 7 22 13\"/>",
+"gift": "<rect x=\"3\" y=\"8\" width=\"18\" height=\"4\" rx=\"1\"/> <path d=\"M12 8v13\"/> <path d=\"M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7\"/> <path d=\"M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5\"/>",
 "house": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/> <path d=\"M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>",
 "receipt-text": "<path d=\"M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z\"/> <path d=\"M14 8H8\"/> <path d=\"M16 12H8\"/> <path d=\"M13 16H8\"/>",
 "target": "<circle cx=\"12\" cy=\"12\" r=\"10\"/> <circle cx=\"12\" cy=\"12\" r=\"6\"/> <circle cx=\"12\" cy=\"12\" r=\"2\"/>",
@@ -38,7 +39,7 @@ const IC={"gift": "<rect x=\"3\" y=\"8\" width=\"18\" height=\"4\" rx=\"1\"/> <p
 "circle-check": "<circle cx=\"12\" cy=\"12\" r=\"10\"/> <path d=\"m9 12 2 2 4-4\"/>",
 "bell": "<path d=\"M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9\"/> <path d=\"M10.3 21a1.94 1.94 0 0 0 3.4 0\"/>",
 "plus": "<path d=\"M5 12h14\"/> <path d=\"M12 5v14\"/>"};
-const CAT=new Map(Object.entries({Food:['utensils',28],Transport:['bus',205],Fuel:['fuel',355],Seed:['sprout',110],Rent:['house',18],Bills:['lightbulb',46],Debt:['link',225],Tithe:['hand-coins',265],Offerings:['gift',285],Giving:['hand-heart',335],Health:['heart-pulse',350],Shopping:['shopping-bag',300],Savings:['piggy-bank',160],Unexpected:['siren',10],Other:['sparkles',185],Income:['briefcase',145]}));
+const CAT=new Map(Object.entries({Food:['utensils',28],Transport:['bus',205],Fuel:['fuel',355],Seed:['sprout',110],Rent:['house',18],Bills:['lightbulb',46],Debt:['link',225],Tithe:['hand-coins',265],Offerings:['gift',285],Giving:['hand-heart',335],Health:['heart-pulse',350],Shopping:['shopping-bag',300],Savings:['piggy-bank',160],Investments:['trending-up',240],Unexpected:['siren',10],Other:['sparkles',185],Income:['briefcase',145]}));
 const VS=[['…take up the fifth part of the land of Egypt in the seven plenteous years.','Genesis 41:34'],['The rich ruleth over the poor, and the borrower is servant to the lender.','Proverbs 22:7'],['Owe no man any thing, but to love one another.','Romans 13:8'],['I know both how to be abased, and I know how to abound.','Philippians 4:12'],['I have learned, in whatsoever state I am, therewith to be content.','Philippians 4:11'],['There is treasure to be desired and oil in the dwelling of the wise; but a foolish man spendeth it up.','Proverbs 21:20'],['Go to the ant, thou sluggard; consider her ways, and be wise.','Proverbs 6:6'],['Honour the Lord with thy substance, and with the firstfruits of all thine increase.','Proverbs 3:9'],['He that is faithful in that which is least is faithful also in much.','Luke 16:10'],['The thoughts of the diligent tend only to plenteousness; but of every one that is hasty only to want.','Proverbs 21:5'],['But godliness with contentment is great gain.','1 Timothy 6:6'],['For where your treasure is, there will your heart be also.','Matthew 6:21'],['A good man leaveth an inheritance to his children’s children.','Proverbs 13:22']];
 const TABS={ov:['house','Home'],tx:['receipt-text','Entries'],bd:['target','Budgets'],gl:['sprout','Goals'],jo:['bird','Faith'],wm:['shield','Watchman']};
 
@@ -60,7 +61,7 @@ const r2=n=>Math.round((n+Number.EPSILON)*100)/100||0;
 const num=id=>{const n=parseFloat(val(id));return Number.isFinite(n)?r2(n):NaN};
 
 /* ---------- state ---------- */
-const blank=()=>({v:2,tx:[],bud:{},goals:[],rec:[],store:[],storeMode:'',debts:[],notes:{},cats:[],open:null,disp:'GBP',rate:15,lockAfter:60,lastBackup:'',snooze:'',days:[]});
+const blank=()=>({v:2,tx:[],bud:{},goals:[],rec:[],store:[],storeMode:'',debts:[],notes:{},cats:[],open:null,disp:'GBP',rate:15,lockAfter:60,lastBackup:'',snooze:'',days:[],invVal:null});
 let S=blank(),V=null,key=null,tab='ov',mon=thisMon(),editId=null,vo=0,undo=null,broken=false,locked=false,query='',kind='all',pending=null,q=Promise.resolve();
 
 /* Rebuilds data field by field, so a damaged or hostile backup cannot carry anything unexpected in. */
@@ -83,6 +84,7 @@ function normalise(d){
   for(const[m,t]of Object.entries(d.notes||{}))if(month(m)&&str(t))s.notes[m]=str(t,20000);
   s.cats=[...new Set(arr(d.cats).map(c=>str(c,40).trim()).filter(Boolean))];
   if(d.open&&Number.isFinite(Number(d.open.amt)))s.open={amt:n(d.open.amt),cur:cur(d.open.cur),rate:rate(d.open.rate)};
+  if(d.invVal&&n(d.invVal.amt)>=0)s.invVal={amt:n(d.invVal.amt),base:n(d.invVal.base),cur:cur(d.invVal.cur),date:date(d.invVal.date)||td()};
   s.storeMode=['add','ignore'].includes(d.storeMode)?d.storeMode:'';
   s.lockAfter=[0,60,300].includes(d.lockAfter)?d.lockAfter:60;
   s.days=[...new Set(arr(d.days).filter(date))].sort();
@@ -143,7 +145,10 @@ const n2=a=>Math.abs(a).toLocaleString('en-GB',{minimumFractionDigits:2,maximumF
 const fc=(a,c)=>(r2(a)<0?'−':'')+SYM[c]+n2(r2(a)),f=a=>fc(a,S.disp);
 const short=a=>SYM[S.disp]+(a>=10000?(a/1000).toFixed(a>=100000?0:1)+'K':Math.round(a).toLocaleString('en-GB'));
 const inMon=(m=mon)=>S.tx.filter(t=>t.date.startsWith(m));
-const isSav=t=>t.type==='exp'&&t.cat==='Savings',isLiv=t=>t.type==='exp'&&t.cat!=='Savings',isInc=t=>t.type==='inc',isWd=t=>t.type==='wd';
+const isSav=t=>t.type==='exp'&&t.cat==='Savings',isInv=t=>t.type==='exp'&&t.cat==='Investments',isLiv=t=>t.type==='exp'&&t.cat!=='Savings'&&t.cat!=='Investments',isInc=t=>t.type==='inc',isWd=t=>t.type==='wd'&&t.cat!=='Investments',isInvOut=t=>t.type==='wd'&&t.cat==='Investments';
+/* Money still in investments, in one currency, and what it is worth: the last value entered plus anything put in or taken out since. */
+const invNet=c=>r2(S.tx.reduce((a,t)=>a+(isInv(t)?1:isInvOut(t)?-1:0)*(isInv(t)||isInvOut(t)?inCur(t,c):0),0));
+const invWorth=()=>S.invVal?r2(Math.max(0,S.invVal.amt+invNet(S.invVal.cur)-S.invVal.base)):null;
 const storeOn=()=>S.storeMode==='add'?S.store:[];
 const cashTo=(m,incl)=>{const t=S.tx.filter(x=>incl?x.date.slice(0,7)<=m:x.date.slice(0,7)<m);return r2((S.open?tv(S.open):0)+sm(t.filter(x=>x.type!=='exp'))-sm(t.filter(x=>x.type==='exp')))};
 const pot=m=>{const t=S.tx.filter(x=>x.date.slice(0,7)<=m);return r2(sm(t.filter(isSav))-sm(t.filter(isWd))+sm(storeOn().filter(x=>x.date.slice(0,7)<=m)))};
@@ -216,10 +221,10 @@ function storeAsk(){if(!S.store.length||S.storeMode)return'';return h`<div class
 function backupAsk(){const now=td(),old=ymd(new Date(Date.now()-30*864e5));if(S.tx.length<5||S.lastBackup>old||S.snooze>now)return'';return h`<div class="card warn"><h2>${svg('shield')}${S.lastBackup?'Your backup is over 30 days old':'You have no backup yet'}</h2><p>Your records exist only in this browser. Clearing its data deletes them.</p><div class="row">${btn('go','Back up now','','wm')}${btn('snooze','Remind me in a week')}</div></div>`}
 
 function ov(){
-  const t=inMon(),inc=sm(t.filter(isInc)),liv=sm(t.filter(isLiv)),sav=sm(t.filter(isSav)),wd=sm(t.filter(isWd)),cash=cashTo(mon,1),pct=inc?Math.round(liv/inc*100):0;
+  const t=inMon(),inc=sm(t.filter(isInc)),liv=sm(t.filter(isLiv)),sav=sm(t.filter(isSav)),wd=sm(t.filter(isWd)),inv=sm(t.filter(isInv)),ivo=sm(t.filter(isInvOut)),cash=cashTo(mon,1),pct=inc?Math.round(liv/inc*100):0;
   const cats=[...byCat(mon,isLiv)].sort((a,b)=>b[1]-a[1]),top=cats[0]?.[1]||1,now=mon===thisMon();
   const up=now?upcoming():[],upOut=sm(up.filter(r=>r.type==='exp')),left=r2(cash-upOut),days=dim(mon)-new Date().getDate()+1;
-  const over=Object.keys(S.bud).map(c=>({c,l:cv(S.bud[c].amt,S.bud[c].cur),s:byCat(mon,x=>x.type==='exp').get(c)||0})).filter(b=>b.c!=='Savings'&&b.s>=b.l*.9);
+  const over=Object.keys(S.bud).map(c=>({c,l:cv(S.bud[c].amt,S.bud[c].cur),s:byCat(mon,x=>x.type==='exp').get(c)||0})).filter(b=>b.c!=='Savings'&&b.c!=='Investments'&&b.s>=b.l*.9);
   const ms=[-5,-4,-3,-2,-1,0].map(i=>{const m=shift(mon,i);return{m,v:sm(inMon(m).filter(isLiv))}}),mx=Math.max(1,...ms.map(x=>x.v));
   const line=(l,a)=>h`<div><dt>${l}</dt><dd>${a}</dd></div>`;
   const fl=field(),n=streak();
@@ -229,7 +234,7 @@ ${now?tend():''}
 ${storeAsk()}${backupAsk()}
 ${now?h`<div class="card"><h2>Left to spend this month</h2><div class="big ${left<0?'neg':''}">${f(left)}</div><p>${!S.tx.length&&!S.open?'Add your income or a starting balance to begin.':left>0?`About ${f(left/days)} a day for ${days} day${days===1?'':'s'}.`:'Nothing spare until more income arrives.'}${upOut?` ${f(upOut)} is held back for bills still due.`:''}</p>${up.map(r=>h`<div class="li"><span class="g">${icon(r.cat)} ${r.note||r.cat} <span class="m">due ${dfmt(r.date,{day:'numeric',month:'short'})}</span></span><span class="amt">${r.type==='exp'?'−':'+'}${fc(r.amt,r.cur)}</span></div>`)}</div>`:''}
 ${over.length?h`<div class="card"><h2>Budgets to watch</h2>${over.map(b=>h`<div class="split"><span>${icon(b.c)} ${b.c}</span><b class="${b.s>b.l?'neg':'amb'}">${b.s>b.l?`Over by ${f(b.s-b.l)}`:`${f(b.l-b.s)} left`}</b></div>`)}</div>`:''}
-<div class="card"><h2>This month</h2><dl>${line('Brought forward',f(cashTo(mon,0)))}${line('Income',(inc?'+':'')+f(inc))}${line('Living costs',(liv?'−':'')+f(liv))}${sav?line('Moved to savings','−'+f(sav)):''}${wd?line('Drawn from savings','+'+f(wd)):''}${line('Savings balance',f(pot(mon)))}</dl>
+<div class="card"><h2>This month</h2><dl>${line('Brought forward',f(cashTo(mon,0)))}${line('Income',(inc?'+':'')+f(inc))}${line('Living costs',(liv?'−':'')+f(liv))}${sav?line('Moved to savings','−'+f(sav)):''}${wd?line('Drawn from savings','+'+f(wd)):''}${inv?line('Invested','−'+f(inv)):''}${ivo?line('Back from investments','+'+f(ivo)):''}${line('Savings balance',f(pot(mon)))}</dl>
 ${bar(inc?pct:0,liv>inc?'over':'')}<p>${inc?`${pct}% of this month’s income spent on living costs`:'No income logged this month'}</p></div>
 ${season(inc,liv)}
 <div class="card"><h2>Where it went</h2>${cats.length?cats.map(([c,a])=>h`<button class="cat" data-act="cat" data-i="${c}"><span class="split"><span>${icon(c)} ${c} <span class="m">${Math.round(a/liv*100)}%</span></span><span class="amt">${f(a)}</span></span>${bar(a/top*100)}</button>`):h`<p>No spending logged this month.</p>`}</div>
@@ -240,17 +245,17 @@ ${verse()}
 
 function entryList(){
   const s=query.trim().toLowerCase(),base=s?S.tx:inMon();
-  const t=base.filter(x=>(kind==='all'||(kind==='sav'?isSav(x)||isWd(x):x.type===kind))&&(!s||[x.cat,x.note,x.purpose,goalOf(x)?.name,x.amt.toFixed(2),x.date].join(' ').toLowerCase().includes(s))).sort((a,b)=>b.date.localeCompare(a.date));
+  const t=base.filter(x=>(kind==='all'||(kind==='sav'?isSav(x)||isWd(x):kind==='inv'?isInv(x)||isInvOut(x):x.type===kind))&&(!s||[x.cat,x.note,x.purpose,goalOf(x)?.name,x.amt.toFixed(2),x.date].join(' ').toLowerCase().includes(s))).sort((a,b)=>b.date.localeCompare(a.date));
   if(!t.length)return h`<div class="card"><p>${s?'No entries match in any month.':'Nothing logged this month. Tap + Add to start.'}</p></div>`;
   let d='';const list=t.slice(0,300);
   return h`<div class="card"><p>${t.length} ${t.length===1?'entry':'entries'}${s?' across all months':''} · in ${f(sm(t.filter(isInc)))} · out ${f(sm(t.filter(isLiv)))}</p>${list.map(x=>{const head=x.date!==d?h`<div class="dayh">${dfmt(d=x.date,{weekday:'short',day:'numeric',month:'short',year:s?'numeric':undefined})}</div>`:'';
-  return h`${head}<div class="li"><button class="g" data-act="edit" data-i="${x.id}">${isWd(x)?tile('undo-2',160):icon(isInc(x)?'Income':x.cat)}<span class="g"><b>${isWd(x)?'From savings':x.cat}</b> <span class="m">${x.note}${goalOf(x)?` · ${goalOf(x).name}`:''}${isWd(x)&&x.purpose?` (${x.purpose})`:''}${x.rid?' · repeats':''}</span></span><span class="amt ${x.type==='exp'?'neg':'pos'}">${x.type==='exp'?'−':'+'}${fc(x.amt,x.cur)}</span></button>${xb('delTx',x.id,`Delete ${x.cat} ${fc(x.amt,x.cur)}`)}</div>`})}${t.length>300?h`<p>Showing the newest 300. Search to narrow it down.</p>`:''}</div>`}
-function tx(){return h`${monBar()}<div class="row" style="margin-bottom:14px"><input id="qs" type="search" placeholder="Search every month" aria-label="Search entries" value="${query}"><select id="kd" class="fit" aria-label="Show">${opts([['all','All'],['exp','Expenses'],['inc','Income'],['sav','Savings']],kind)}</select></div><div id="list">${entryList()}</div>
+  return h`${head}<div class="li"><button class="g" data-act="edit" data-i="${x.id}">${isInvOut(x)?tile('undo-2',240):isWd(x)?tile('undo-2',160):icon(isInc(x)?'Income':x.cat)}<span class="g"><b>${isInvOut(x)?'From investments':isWd(x)?'From savings':x.cat}</b> <span class="m">${x.note}${goalOf(x)?` · ${goalOf(x).name}`:''}${isWd(x)&&x.purpose?` (${x.purpose})`:''}${x.rid?' · repeats':''}</span></span><span class="amt ${x.type==='exp'?'neg':'pos'}">${x.type==='exp'?'−':'+'}${fc(x.amt,x.cur)}</span></button>${xb('delTx',x.id,`Delete ${x.cat} ${fc(x.amt,x.cur)}`)}</div>`})}${t.length>300?h`<p>Showing the newest 300. Search to narrow it down.</p>`:''}</div>`}
+function tx(){return h`${monBar()}<div class="row" style="margin-bottom:14px"><input id="qs" type="search" placeholder="Search every month" aria-label="Search entries" value="${query}"><select id="kd" class="fit" aria-label="Show">${opts([['all','All'],['exp','Expenses'],['inc','Income'],['sav','Savings'],['inv','Investments']],kind)}</select></div><div id="list">${entryList()}</div>
 ${S.rec.length?h`<div class="card"><h2>Repeats monthly</h2>${S.rec.map(r=>h`<div class="li">${tile('repeat',185)}<span class="g"><b>${r.cat}</b> <span class="m">${r.note}<br>Day ${r.day} each month</span></span><span class="amt">${r.type==='exp'?'−':'+'}${fc(r.amt,r.cur)}</span>${xb('delRec',r.id,`Stop repeating ${r.cat}`)}</div>`)}</div>`:''}`}
 
 function bd(){const sp=byCat(mon,t=>t.type==='exp'),ks=Object.keys(S.bud),L=ks.reduce((s,k)=>s+cv(S.bud[k].amt,S.bud[k].cur),0),U=ks.reduce((s,k)=>s+(sp.get(k)||0),0);
   return h`${monBar()}${ks.length?h`<div class="card"><h2>All budgets</h2><div class="split"><span class="big">${f(U)}</span><span class="m">of ${f(L)}</span></div>${bar(U/L*100,U>L?'over':'')}</div>`:''}
-<div class="card">${ks.length?ks.map(k=>{const l=cv(S.bud[k].amt,S.bud[k].cur),s=sp.get(k)||0,o=s>l,sv=k==='Savings',near=!sv&&s>=l*.9;return h`<div><div class="split"><b>${icon(k)} ${k}</b><span class="amt">${f(s)} / ${f(l)}</span></div>${bar(s/l*100,sv?'':o?'over':near?'near':'')}<div class="split"><span class="m ${!sv&&o?'neg':''}">${sv?(s>=l?'Target reached':f(l-s)+' to reach your target'):o?'Over by '+f(s-l):f(l-s)+' left'}</span>${xb('delBud',k,`Remove ${k} budget`)}</div></div>`}):h`<p>No budgets set yet.</p>`}</div>
+<div class="card">${ks.length?ks.map(k=>{const l=cv(S.bud[k].amt,S.bud[k].cur),s=sp.get(k)||0,o=s>l,sv=k==='Savings'||k==='Investments',near=!sv&&s>=l*.9;return h`<div><div class="split"><b>${icon(k)} ${k}</b><span class="amt">${f(s)} / ${f(l)}</span></div>${bar(s/l*100,sv?'':o?'over':near?'near':'')}<div class="split"><span class="m ${!sv&&o?'neg':''}">${sv?(s>=l?'Target reached':f(l-s)+' to reach your target'):o?'Over by '+f(s-l):f(l-s)+' left'}</span>${xb('delBud',k,`Remove ${k} budget`)}</div></div>`}):h`<p>No budgets set yet.</p>`}</div>
 <div class="card"><h2>Set a budget</h2><select id="bc" aria-label="Category">${opts(allCats())}</select><div class="row">${money('ba','Monthly limit')}${curSel('bu')}</div>${btn('setBud','Set budget','pri')}</div>
 <div class="card"><h2>Your own categories</h2><p>Add any you need, such as Rent, School fees or Remittance.</p><div class="row"><input id="nc" maxlength="40" placeholder="Category name" aria-label="Category name">${btn('addCat','Add','fit')}</div>${S.cats.length?h`<div class="chips">${S.cats.map(c=>h`<button data-act="delCat" data-i="${c}" aria-label="Remove ${c}">${c} ×</button>`)}</div>`:''}</div>`}
 
@@ -260,6 +265,14 @@ ${S.goals.map(g=>{const pc=Math.round(g.saved/g.target*100),rem=Math.max(0,g.tar
   return h`<div class="card"><div class="split"><h2>${g.name}</h2>${xb('delGoal',g.id,`Delete ${g.name}`)}</div>${bar(pc)}<p>${fc(g.saved,g.cur)} of ${fc(g.target,g.cur)} (${pc}%)${!rem?' · Reached. Give thanks.':g.by?n>0?` · Set aside ${fc(rem/n,g.cur)} a month to finish by ${dfmt(g.by,{month:'long',year:'numeric'})}`:` · The ${dfmt(g.by,{month:'long',year:'numeric'})} date has passed`:''}</p><div class="row">${money('f'+g.id,'Amount')}${btn('fund','Add','fit',g.id)}${btn('unfund','Take out','fit',g.id)}</div><label class="chk"><input type="checkbox" id="gx${g.id}" checked>Move the money too, between my cash and savings</label></div>`})}
 <div class="card"><h2>New goal</h2><input id="gn" placeholder="Goal name" aria-label="Goal name" maxlength="200"><div class="row">${money('ga','Target')}${curSel('gu')}</div>${money('gs','Already saved (optional)')}<label class="f">Finish by (optional)<input id="gb" type="month" min="${thisMon()}" placeholder="YYYY-MM"></label>${btn('addGoal','Add goal','pri')}</div>`}
 
+function investCard(inc,t){
+  const put=sm(t.filter(isInv)),yr=sm(S.tx.filter(x=>isInv(x)&&x.date.startsWith(mon.slice(0,4)))),c=S.invVal?.cur||S.disp,net=invNet(c),w=invWorth(),gain=w===null?0:r2(w-net),any=S.tx.some(x=>isInv(x)||isInvOut(x)),debt=S.debts.some(d=>d.bal>0);
+  return h`<div class="card"><h2>${svg('trending-up')}Money put to work</h2><p>“Thou oughtest therefore to have put my money to the exchangers, and then at my coming I should have received mine own with usury.” (Matthew 25:27)</p>
+${any?h`<div class="big">${fc(w??net,c)}</div><p>${w===null?`${fc(net,c)} invested. Add what it is worth now to see how it is growing.`:h`<b class="${gain<0?'neg':'pos'}">${gain<0?'Down':'Up'} ${fc(Math.abs(gain),c)}${net>0?` (${(Math.abs(gain)/net*100).toFixed(1)}%)`:''}</b> on the ${fc(net,c)} still invested. Value last checked ${dfmt(S.invVal.date,{day:'numeric',month:'short',year:'numeric'})}.`}</p>`:''}
+${bar(inc?put/(inc*.1)*100:0)}<p>${f(put)} invested of ${f(inc*.1)} this month (a tenth of income) · ${f(yr)} this year</p>
+<div class="row">${btn('invest','Log an investment','pri')}</div>
+${any?h`<div class="row">${money('iv','Value now')}${curSel('ivc',c)}${btn('invVal','Save','fit')}</div>`:''}
+<details><summary>Wisdom for investing</summary><p>“A part of all you earn is yours to keep.” George S. Clason’s <i>The Richest Man in Babylon</i> teaches keeping at least a tenth, making it multiply, and guarding it from loss.</p><p>“Give a portion to seven, and also to eight; for thou knowest not what evil shall be upon the earth.” (Ecclesiastes 11:2) Spread it out. Values fall as well as rise.</p><p>Build the storehouse${debt?' and clear costly debt':''} first, so you never have to sell at a bad time. Walk away from anyone who promises guaranteed high returns or rushes you.</p></details></div>`}
 function jo(){
   const t=mt(),yr=mon.slice(0,4),inY=S.tx.filter(x=>x.date.startsWith(yr)),inc=sm(t.filter(isInc)),cat=(l,c)=>sm(l.filter(x=>x.type==='exp'&&x.cat===c));
   const tithe=cat(t,'Tithe'),off=r2(cat(t,'Offerings')+cat(t,'Giving')),wd=sm(t.filter(isWd)),sv=r2(sm(t.filter(isSav))+sm(storeOn().filter(x=>x.date.startsWith(mon)))-wd),seeds=t.filter(x=>x.type==='exp'&&x.cat==='Seed');
@@ -270,6 +283,7 @@ function jo(){
 <div class="card"><h2>${svg('hand-coins')}First fruits</h2><p>“Honour the Lord with thy substance, and with the firstfruits of all thine increase.” (Proverbs 3:9)</p>${bar(inc?tithe/(inc*.1)*100:0)}<p>${f(tithe)} tithed of ${f(inc*.1)} (10% of income)${off?` · plus ${f(off)} in offerings and giving`:''}</p>${inc*.1-tithe>.005?btn('quick',`Log ${f(inc*.1-tithe)} tithe`,'','Tithe:'+r2(inc*.1-tithe)):''}</div>
 <div class="card"><h2>${svg('wheat')}Joseph’s fifth</h2><p>“…take up the fifth part of the land of Egypt in the seven plenteous years.” (Genesis 41:34)</p>${bar(inc?sv/(inc*.2)*100:0)}<p>${f(sv)} stored of ${f(inc*.2)} (20% of this month’s income)${wd?` · ${f(wd)} drawn out`:''}</p>${inc*.2-sv>.005?btn('quick',`Store ${f(inc*.2-sv)}`,'','Savings:'+r2(inc*.2-sv)):''}</div>
 <div class="card"><h2>${svg('sprout')}Seed sown</h2><p>“…he which soweth bountifully shall reap also bountifully.” (2 Corinthians 9:6)</p><div class="big">${f(sm(seeds))}</div><p>${inc?Math.round(sm(seeds)/inc*100)+'% of this month’s income · ':''}${seeds.length} seed${seeds.length===1?'':'s'} sown this month · ${f(cat(inY,'Seed'))} sown this year</p></div>
+${investCard(inc,t)}
 ${storeAsk()}
 <div class="card"><h2>${svg('warehouse')}The storehouse</h2><p>Your reserve for the lean years. Deposits move cash into savings, and withdrawals move it back.</p><div class="big">${f(p)}</div>${bar(cover/6*100)}<p>${avg?`Covers ${Math.max(0,cover).toFixed(1)} months of living costs (goal: 6)`:'Log a full month of living costs to see how long it covers'}</p>
 <div class="row"><select id="sty" aria-label="Deposit or withdraw">${opts([['d','Deposit'],['w','Withdraw']])}</select><select id="swp" aria-label="Purpose" hidden>${opts(WP)}</select></div><div class="row">${money('sa','Amount')}${curSel('sc')}</div><div class="row"><input id="sn" placeholder="Note (optional)" aria-label="Note" maxlength="200">${btn('stAdd','Save','fit')}</div>
@@ -317,10 +331,11 @@ const grown=()=>{const n=streak()+1;return{7:'Seven days faithful. Well done.',1
 function sheet(e,preset={}){
   editId=e?.id||null;const x=e||{type:'exp',cat:quickCats()[0],cur:S.disp,date:mon===thisMon()?td():mon+'-01',rate:S.rate,...preset};
   $('sheet').innerHTML=h`<form id="ef"><div class="split"><h2>${e?'Edit entry':'New entry'}</h2>${btn('close','×','x')}</div>
-<fieldset class="seg" aria-label="Type">${[['exp','Expense'],['inc','Income'],['wd','From savings']].map(([v,l])=>h`<label><input type="radio" name="ty" value="${v}"${x.type===v?h` checked`:''}>${l}</label>`)}</fieldset>
+<fieldset class="seg" aria-label="Type">${[['exp','Expense'],['inc','Income'],['wd','Take out']].map(([v,l])=>h`<label><input type="radio" name="ty" value="${v}"${x.type===v?h` checked`:''}>${l}</label>`)}</fieldset>
 <div class="row amtrow"><input id="a" type="number" inputmode="decimal" step="0.01" min="0.01" required placeholder="0.00" aria-label="Amount" value="${x.amt||''}">${curSel('c',x.cur)}</div>
 <fieldset class="cats" id="ct" aria-label="Category">${sheetCats(x.cat).map(c=>h`<label><input type="radio" name="ct" value="${c}"${c===x.cat?h` checked`:''}>${icon(c)}<span>${c}</span></label>`)}</fieldset>
 <label class="f" id="gll">${S.goals.length?h`Which goal?<select id="gol">${opts([['','General savings, no goal'],...S.goals.map(g=>[g.id,`${g.name} (${fc(g.saved,g.cur)} of ${fc(g.target,g.cur)})`])],goalOf(x)?.id||'')}</select><span class="m">The goal moves by this amount too.</span>`:h`<span class="m">To save towards something, make a goal in the Goals tab first.</span>`}</label>
+<label class="f" id="srl">Take it from<select id="src">${opts([['Savings','Savings'],['Investments','Investments']],isInvOut(x)?'Investments':'Savings')}</select></label>
 <label class="f" id="wpl">What is it for?<select id="wp">${opts(WP,x.purpose)}</select></label>
 <label class="f">Note<input id="nt" maxlength="200" placeholder="Optional" value="${x.note||''}"></label>
 <label class="f">Date<input id="dt" type="date" required value="${x.date}"></label>
@@ -330,12 +345,12 @@ ${e?'':h`<label class="chk"><input id="rpt" type="checkbox">Repeat every month</
   sheetType();$('sheet').showModal();if(!x.amt)$('a').focus();
 }
 const sheetCats=sel=>{const o=new Map();for(const t of S.tx)o.set(t.cat,(o.get(t.cat)||0)+1);return[...new Set([...allCats(),sel])].filter(c=>c!=='Income').sort((a,b)=>(o.get(b)||0)-(o.get(a)||0))};
-const sheetType=()=>{const t=document.querySelector('[name=ty]:checked').value;$('ct').hidden=t!=='exp';$('gll').hidden=!(t==='wd'||t==='exp'&&document.querySelector('[name=ct]:checked')?.value==='Savings');$('wpl').hidden=t!=='wd'};
+const sheetType=()=>{const t=document.querySelector('[name=ty]:checked').value;$('ct').hidden=t!=='exp';$('srl').hidden=t!=='wd';$('gll').hidden=!(t==='wd'&&val('src')==='Savings'||t==='exp'&&document.querySelector('[name=ct]:checked')?.value==='Savings');$('wpl').hidden=t!=='wd'};
 function closeSheet(){editId=null;$('sheet').close();$('sheet').innerHTML=''}
 function saveEntry(){
   const amt=num('a');if(!(amt>0))return toast('Enter an amount above zero');
   const type=document.querySelector('[name=ty]:checked').value,rt=parseFloat(val('er')),date=val('dt');if(!/^\d{4}-\d\d-\d\d$/.test(date))return toast('Choose a date');
-  const o={type,amt,cur:val('c'),rate:rt>0?rt:S.rate,cat:type==='inc'?'Income':type==='wd'?'Savings':document.querySelector('[name=ct]:checked')?.value||'Other',purpose:type==='wd'?val('wp'):'',note:val('nt').trim(),date,goalId:$('gll').hidden?undefined:val('gol')||undefined};
+  const o={type,amt,cur:val('c'),rate:rt>0?rt:S.rate,cat:type==='inc'?'Income':type==='wd'?val('src'):document.querySelector('[name=ct]:checked')?.value||'Other',purpose:type==='wd'?val('wp'):'',note:val('nt').trim(),date,goalId:$('gll').hidden?undefined:val('gol')||undefined};
   const e=editId&&S.tx.find(t=>t.id===editId),again=$('rpt')?.checked,was=!!editId;
   if(was&&!e){closeSheet();return toast('That entry was removed in another tab')}
   const g=goalOf(o);if(g&&type==='wd'){const held=g.saved+(e&&e.goalId===g.id&&isWd(e)?inCur(e,g.cur):0);if(inCur(o,g.cur)>held+.005)return toast(`${g.name} holds ${fc(held,g.cur)}`)}
@@ -447,6 +462,8 @@ const ACT={
     if(s<0&&log&&cv(a,g.cur)>pot(thisMon())+.005)return toast(`Your savings hold ${f(pot(thisMon()))}. Untick the box to change the goal alone.`);
     undoable(s>0?`Added to ${g.name}`:`Taken out of ${g.name}`,()=>{if(!log){g.saved=r2(g.saved+s*a);return}
       const t={id:uid(),type:s>0?'exp':'wd',amt:a,cur:g.cur,rate:S.rate,cat:'Savings',note:'',purpose:s>0?'':'Other',date:td(),goalId:g.id};S.tx.push(t);goalShift(t,1)})},unfund(i){ACT.fund(i,-1)},delGoal(i){drop('goals',i,'Goal deleted')},
+  invest(){sheet(null,{cat:'Investments'})},
+  invVal(){const a=num('iv'),c=val('ivc');if(!(a>=0))return toast('Enter what it is worth now');undoable('Value saved',()=>{S.invVal={amt:a,cur:c,base:invNet(c),date:td()}})},
   stAdd(){const a=num('sa'),w=val('sty')==='w',c=val('sc');if(!need(a))return;if(w&&cv(a,c)>pot(thisMon())+.005)return toast(`The storehouse holds ${f(pot(thisMon()))}`);const o={id:uid(),type:w?'wd':'exp',amt:a,cur:c,rate:S.rate,cat:'Savings',purpose:w?val('swp'):'',note:val('sn').trim(),date:td()};mon=thisMon();undoable(w?'Withdrawn to cash':'Stored',()=>S.tx.push(o))},
   stDel(i){drop('store',i,'Storehouse entry deleted')},
   addDebt(){const a=num('da'),n=val('dn').trim();if(!n)return toast('Name the debt');if(need(a)){S.debts.push({id:uid(),name:n,orig:a,bal:a,cur:val('du')});commit('Debt added')}},
@@ -459,7 +476,7 @@ const ACT={
   async copyKey(){try{await navigator.clipboard.writeText(val('key'));toast('Recovery key copied')}catch{$('key').select();toast('Select the key and copy it')}},
   async dl(){const t=await backupText();if(t&&await saveFile(`budget-backup-${td()}.json`,t,'application/json'))backedUp('Backup made. Check that the file saved.')},
   async copy(){const t=await backupText();if(!t)return;try{await navigator.clipboard.writeText(t);backedUp('Backup copied. Paste it somewhere safe.')}catch{const b=$('bk');b.hidden=false;b.value=t;b.select();toast('Select the text and copy it')}},
-  async csv(){const rows=[['Date','Type','Category','Purpose','Note','Amount','Currency','Cedis per pound','Goal'],...[...S.tx].sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,{exp:'Expense',inc:'Income',wd:'From savings'}[t.type],t.cat,t.purpose,t.note,t.amt.toFixed(2),t.cur,t.rate,goalOf(t)?.name||''])];if(await saveFile(`budget-entries-${td()}.csv`,'\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv'))toast('Spreadsheet exported')},
+  async csv(){const rows=[['Date','Type','Category','Purpose','Note','Amount','Currency','Cedis per pound','Goal'],...[...S.tx].sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,{exp:'Expense',inc:'Income',wd:'Taken out'}[t.type],t.cat,t.purpose,t.note,t.amt.toFixed(2),t.cur,t.rate,goalOf(t)?.name||''])];if(await saveFile(`budget-entries-${td()}.csv`,'\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv'))toast('Spreadsheet exported')},
   read:readBackup,unread(){pending=null;render()},restore(){const p=pending;pending=null;tab='ov';mon=thisMon();undoable(`${p.tx.length} entries restored`,()=>{p.lockAfter=S.lockAfter;S=p;genRec()});scrollTo(0,0)},
   erase(){if(val('rs').trim().toUpperCase()==='RESET')eraseAll();else toast('Type RESET to confirm')}
 };
@@ -469,7 +486,7 @@ const stale=()=>!locked&&!broken&&get(K2)!==seen;
 document.addEventListener('click',async e=>{if(e.target.id==='sheet')return closeSheet();if(e.target.id==='rf')pickUntil=Date.now()+12e4;const b=e.target.closest('[data-act]');if(!b)return;if(stale())try{await sync()}catch{return location.reload()}ACT[b.dataset.act]?.(b.dataset.i)});
 document.addEventListener('submit',async e=>{e.preventDefault();if(e.target.id==='ef'){if(stale())try{await sync()}catch{return location.reload()}return saveEntry()}const b=e.submitter;if(b?.disabled)return;if(b)b.disabled=true;try{await FORMS[e.target.dataset.f]?.(e.target)}finally{if(b)b.disabled=false}});
 document.addEventListener('input',e=>{if(e.target.id==='qs'){query=e.target.value;$('list').innerHTML=entryList()}});
-document.addEventListener('change',e=>{const t=e.target;if(t.name==='ty'||t.name==='ct')sheetType();if(t.id==='kd'){kind=t.value;$('list').innerHTML=entryList()}if(t.id==='sty')$('swp').hidden=t.value!=='w';if(t.id==='la'){S.lockAfter=+t.value;save();toast('Saved')}});
+document.addEventListener('change',e=>{const t=e.target;if(t.name==='ty'||t.name==='ct'||t.id==='src')sheetType();if(t.id==='kd'){kind=t.value;$('list').innerHTML=entryList()}if(t.id==='sty')$('swp').hidden=t.value!=='w';if(t.id==='la'){S.lockAfter=+t.value;save();toast('Saved')}});
 $('sheet').addEventListener('cancel',e=>{e.preventDefault();closeSheet()});
 
 let hidAt=0,pickUntil=0,active=Date.now();
