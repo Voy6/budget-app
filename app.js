@@ -75,7 +75,7 @@ const r2=n=>Math.round((n+Number.EPSILON)*100)/100||0;
 const num=id=>{const n=parseFloat(val(id));return Number.isFinite(n)?r2(n):NaN};
 
 /* ---------- state ---------- */
-const blank=()=>({v:2,tx:[],bud:{},goals:[],rec:[],store:[],storeMode:'',debts:[],notes:{},cats:[],incCats:[],open:null,disp:'GBP',rate:15,lockAfter:60,lastBackup:'',snooze:'',days:[],invVal:null,places:[],moves:[],bills:[],pay:{every:'month',day:27,date:'',keep:0,cur:'GBP'},reviews:[]});
+const blank=()=>({v:2,tx:[],bud:{},goals:[],rec:[],store:[],storeMode:'',debts:[],notes:{},cats:[],incCats:[],open:null,disp:'GBP',rate:15,lockAfter:60,lastBackup:'',snooze:'',days:[],invVal:null,places:[],moves:[],bills:[],pay:{every:'month',day:27,date:'',next:'',keep:0,cur:'GBP'},reviews:[]});
 let S=blank(),V=null,key=null,tab='ov',mon=thisMon(),editId=null,vo=0,undo=null,broken=false,locked=false,query='',kind='all',pending=null,q=Promise.resolve();
 
 /* Rebuilds data field by field, so a damaged or hostile backup cannot carry anything unexpected in. */
@@ -89,16 +89,16 @@ function normalise(d){
   const month=x=>/^20\d\d-(0[1-9]|1[0-2])$/.test(x)?x:null,type=x=>['exp','inc','wd'].includes(x)?x:'exp';
   s.rate=rate(d.rate);s.disp=cur(d.disp);
   for(const t of arr(d.tx)){if(!t||!date(t.date)||!(n(t.amt)>0))continue;
-    s.tx.push({id:id(t.id),type:type(t.type),amt:n(t.amt),cur:cur(t.cur),rate:rate(t.rate),cat:str(t.cat,40)||'Other',note:str(t.note),purpose:str(t.purpose,40),date:t.date,rid:ref(t.rid),debtId:ref(t.debtId),goalId:ref(t.goalId),place:ref(t.place),billId:ref(t.billId),billDue:date(t.billDue)||undefined})}
+    s.tx.push({id:id(t.id),type:type(t.type),amt:n(t.amt),cur:cur(t.cur),rate:rate(t.rate),cat:str(t.cat,40)||'Other',note:str(t.note),purpose:str(t.purpose,40),date:t.date,rid:ref(t.rid),debtId:ref(t.debtId),goalId:ref(t.goalId),place:ref(t.place),billId:ref(t.billId),billDue:date(t.billDue)||undefined,payday:t.payday===true&&t.type==='inc'||undefined})}
   for(const[c,b]of Object.entries(d.bud||{}))if(c!=='__proto__'&&b&&n(b.amt)>0)s.bud[str(c,40)]={amt:n(b.amt),cur:cur(b.cur)};
   for(const g of arr(d.goals))if(g&&n(g.target)>0)s.goals.push({id:id(g.id),name:str(g.name)||'Goal',target:n(g.target),saved:Math.max(0,n(g.saved)),cur:cur(g.cur),by:month(g.by)||''});
-  for(const r of arr(d.rec))if(r&&n(r.amt)>0&&month(r.last))s.rec.push({id:id(r.id),type:type(r.type),amt:n(r.amt),cur:cur(r.cur),cat:str(r.cat,40)||'Other',note:str(r.note),purpose:str(r.purpose,40),day:Math.min(31,Math.max(1,Math.round(n(r.day))||1)),last:r.last,goalId:ref(r.goalId),place:ref(r.place)});
+  for(const r of arr(d.rec))if(r&&n(r.amt)>0&&month(r.last))s.rec.push({id:id(r.id),type:type(r.type),amt:n(r.amt),cur:cur(r.cur),cat:str(r.cat,40)||'Other',note:str(r.note),purpose:str(r.purpose,40),day:Math.min(31,Math.max(1,Math.round(n(r.day))||1)),last:r.last,goalId:ref(r.goalId),place:ref(r.place),payday:r.payday===true||undefined});
   for(const x of arr(d.store))if(x&&date(x.date)&&n(x.amt))s.store.push({id:id(x.id),date:x.date,amt:n(x.amt),cur:cur(x.cur),rate:rate(x.rate),note:str(x.note)});
   for(const x of arr(d.places))if(x&&ref(x.id)&&str(x.name).trim())s.places.push({id:id(x.id),name:str(x.name,40).trim()});
   for(const x of arr(d.moves))if(x&&date(x.date)&&n(x.amt)>0)s.moves.push({id:id(x.id),date:x.date,amt:n(x.amt),cur:cur(x.cur),rate:rate(x.rate),from:ref(x.from)||'',to:ref(x.to)||''});
   const day=x=>Math.min(31,Math.max(1,Math.round(n(x))||27));
   for(const x of arr(d.bills))if(x&&n(x.amt)>0&&str(x.name).trim())s.bills.push({id:id(x.id),name:str(x.name,60).trim(),cat:str(x.cat,40)||'Bills',amt:n(x.amt),cur:cur(x.cur),every:['week','month','year','once'].includes(x.every)?x.every:'month',day:day(x.day),next:date(x.next)||'',place:ref(x.place)});
-  if(d.pay&&typeof d.pay==='object'){const e=['month','week','2week','vary'].includes(d.pay.every)?d.pay.every:'month',k=date(d.pay.date)||'';s.pay={every:(e==='week'||e==='2week')&&!k?'month':e,day:day(d.pay.day),date:k,keep:Math.max(0,n(d.pay.keep)),cur:cur(d.pay.cur)}}
+  if(d.pay&&typeof d.pay==='object'){const e=['month','week','2week','vary'].includes(d.pay.every)?d.pay.every:'month',k=date(d.pay.date)||'';s.pay={every:(e==='week'||e==='2week')&&!k?'month':e,day:day(d.pay.day),date:k,next:date(d.pay.next)||'',keep:Math.max(0,n(d.pay.keep)),cur:cur(d.pay.cur)}}
   s.reviews=[...new Set(arr(d.reviews).filter(date))].sort();
   for(const x of arr(d.debts))if(x&&n(x.orig)>0)s.debts.push({id:id(x.id),name:str(x.name)||'Debt',orig:n(x.orig),bal:Math.min(n(x.orig),Math.max(0,n(x.bal))),cur:cur(x.cur)});
   for(const[m,t]of Object.entries(d.notes||{}))if(month(m)&&str(t))s.notes[m]=str(t,20000);
@@ -183,13 +183,21 @@ const pot=m=>{const t=S.tx.filter(x=>x.date.slice(0,7)<=m);return r2(sm(t.filter
 function byCat(m,test){const o=new Map();for(const t of inMon(m))if(test(t))o.set(t.cat,(o.get(t.cat)||0)+tv(t));return o}
 function avgSpend(){const v=[1,2,3].map(i=>sm(inMon(shift(mon,-i)).filter(isLiv))).filter(x=>x>0);return v.length?v.reduce((a,b)=>a+b,0)/v.length:0}
 const allCats=()=>[...new Set([...CATS,...S.cats,...Object.keys(S.bud),...S.tx.filter(t=>t.type==='exp').map(t=>t.cat)])];
-function genRec(){let n=0;const now=td();for(const r of S.rec)for(;;){const m=shift(r.last,1),dt=m+'-'+p2(Math.min(r.day,dim(m)));if(dt>now)break;const t={id:uid(),type:r.type,amt:r.amt,cur:r.cur,rate:S.rate,cat:r.cat,note:r.note,purpose:r.purpose,date:dt,rid:r.id,goalId:r.goalId,place:r.place};S.tx.push(t);goalShift(t,1);r.last=m;n++}return n}
+function genRec(){let n=0;const now=td();for(const r of S.rec)for(;;){const m=shift(r.last,1),dt=m+'-'+p2(Math.min(r.day,dim(m)));if(dt>now)break;const t={id:uid(),type:r.type,amt:r.amt,cur:r.cur,rate:S.rate,cat:r.cat,note:r.note,purpose:r.purpose,date:dt,rid:r.id,goalId:r.goalId,place:r.place,payday:r.payday};S.tx.push(t);goalShift(t,1);r.last=m;n++}return n}
 const onDay=(m,day)=>m+'-'+p2(Math.min(day,dim(m))),gapDays=(a,b)=>{const u=x=>{const[y,m,d]=x.split('-').map(Number);return Date.UTC(y,m-1,d)};return Math.round((u(b)-u(a))/864e5)};
-/* The next payday after today. When pay varies, plan to the end of the month. */
-function nextPay(){const t=td(),p=S.pay;if(p.every==='vary')return shift(thisMon(),1)+'-01';
-  if(p.every==='month'){const d=onDay(thisMon(),p.day);return d>t?d:onDay(shift(thisMon(),1),p.day)}
-  const st=p.every==='week'?7:14,n=gapDays(p.date,t);return back(p.date,-st*(Math.floor(n/st)+1))}
-const isPayday=()=>{const p=S.pay,t=td();return p.every==='month'?onDay(thisMon(),p.day)===t:p.every!=='vary'&&p.date<=t&&gapDays(p.date,t)%(p.every==='week'?7:14)===0};
+/* Paydays follow the usual rule, but real pay moves. An income entry marked as regular pay settles the payday it is near, early or late,
+   and S.pay.next moves one payday without changing the rule. When pay varies, plan to the end of the month. */
+const payStep=()=>S.pay.every==='week'?7:14,payNear=()=>({week:3,'2week':5}[S.pay.every]||12);
+const ruleAfter=t=>{const p=S.pay,m=t.slice(0,7);if(p.every==='vary')return shift(m,1)+'-01';
+  if(p.every==='month'){const d=onDay(m,p.day);return d>t?d:onDay(shift(m,1),p.day)}
+  const st=payStep();return back(p.date,-st*(Math.floor(gapDays(p.date,t)/st)+1))};
+const lastPaid=()=>S.tx.reduce((a,x)=>x.payday&&isInc(x)&&x.date<=td()&&x.date>a?x.date:a,'');
+function nextPay(){const t=td();if(S.pay.next>t)return S.pay.next;
+  const d=ruleAfter(t),g=lastPaid();return S.pay.every!=='vary'&&g&&gapDays(g,d)<=payNear()?ruleAfter(d):d}
+/* The payday that has come without any pay being logged, or '' when nothing is waited for. */
+function payWait(){const t=td(),p=S.pay;if(p.next>t)return'';let d=p.next;
+  if(!d){if(p.every==='vary')return'';d=p.every==='month'?onDay(thisMon(),p.day):back(ruleAfter(t),payStep());if(d>t)d=onDay(shift(thisMon(),-1),p.day)}
+  const from=back(d,payNear());return gapDays(d,t)>10||S.tx.some(x=>isInc(x)&&x.date<=t&&x.date>=from&&(x.payday||x.cat==='Salary'||x.cat==='Income'))?'':d}
 const billAfter=(b,d)=>b.every==='once'?'':b.every==='week'?back(d,-7):onDay(shift(d.slice(0,7),b.every==='year'?12:1),b.day);
 /* Everything due before a date: bills waiting to be paid (late ones too) and monthly repeats that log themselves. */
 function due(before){const o=[];
@@ -281,18 +289,19 @@ const sday=d=>dfmt(d,{day:'numeric',month:'short'}),lday=d=>dfmt(d,{weekday:'lon
 const EVERY=[['month','Every month'],['week','Every week'],['year','Every year'],['once','Just once']],PAYS=[['month','Same day every month'],['2week','Every 2 weeks'],['week','Every week'],['vary','It varies']];
 const ln=(l,a)=>h`<div><dt>${l}</dt><dd>${a}</dd></div>`;
 function safeCard(){
-  const s=safe(),none=!S.tx.length&&!S.open,left=s.left+s.spent,when=S.pay.every==='vary'?'the end of the month':`payday on ${lday(s.pay)}`,dd=`${s.days} day${s.days===1?'':'s'}`;
+  const s=safe(),none=!S.tx.length&&!S.open,left=s.left+s.spent,when=S.pay.every==='vary'&&!(S.pay.next>s.t)?'the end of the month':`payday on ${lday(s.pay)}`,dd=`${s.days} day${s.days===1?'':'s'}`;
+  const wait=none?'':payWait(),near=!none&&!wait&&S.pay.every!=='vary'&&s.days<=7;
   const msg=none?'Add your income or a starting balance to begin.':left<=0?`Everything you have is needed before ${when}${s.left<0?`, and you are ${f(-s.left)} short`:''}. Spend only on what you must.`:s.today<0?`You are ${f(-s.today)} past today’s amount. ${s.left>0&&s.days>1?`From tomorrow it is ${f(s.left/(s.days-1))} a day until ${when}.`:`Nothing is left until ${when}.`}`:s.spent?`You have spent ${f(s.spent)} today. ${f(s.left)} is left until ${when}, ${dd} away.`:`${f(s.left)} has to last ${dd}, until ${when}.`;
-  return h`<div class="card lift" id="safe"><h2>${svg('wallet')}Safe to spend today</h2><div class="big ${!none&&(left<=0||s.today<0)?'neg':''}">${f(Math.max(0,s.today))}</div><p>${msg}</p>${isPayday()?h`<p><b>It is payday.</b> Log your income when it lands and this number will rise.</p>`:''}
+  return h`<div class="card lift" id="safe"><h2>${svg('wallet')}Safe to spend today</h2><div class="big ${!none&&(left<=0||s.today<0)?'neg':''}">${f(Math.max(0,s.today))}</div><p>${msg}</p>${wait?h`<p><b>${wait===s.t?'It is payday.':`Payday was ${lday(wait)}.`}</b> Has your money landed?</p>`:near?h`<p>Paid early? Tell the app when it lands.</p>`:''}${wait||near?h`<div class="row">${btn('paid','I’ve been paid',wait?'pri':'')}${btn('payMoved',wait?'Not yet':'It has moved')}</div>`:''}
 <details><summary>How this is worked out</summary><dl>${ln('Cash today',f(s.cash))}${ln('Still to pay before payday','−'+f(s.bills))}${s.plan?ln('Entries dated ahead','−'+f(s.plan)):''}${s.keep?ln('Kept back','−'+f(s.keep)):''}<div class="sum"><dt>Left to spend</dt><dd>${f(s.left)}</dd></div></dl><p>Shared over ${dd}. Savings and investments are not counted, because they have already left your cash.</p></details>
-<details id="payd"><summary>Payday and money to keep back</summary><label class="f">How often are you paid?<select id="pe">${opts(PAYS,S.pay.every)}</select></label><label class="f" id="pdl"${S.pay.every==='month'?'':h` hidden`}>Day of the month<input id="pd" type="number" inputmode="numeric" min="1" max="31" value="${S.pay.day}"></label><label class="f" id="pnl"${['week','2week'].includes(S.pay.every)?'':h` hidden`}>A date you were or will be paid<input id="pn" type="date" value="${S.pay.date||s.t}"></label><label class="f">Always keep back (optional)</label><div class="row">${money('pk','Such as 50',S.pay.keep||'')}${curSel('pkc',S.pay.cur)}</div>${btn('setPay','Save')}</details></div>`}
+<details id="payd"><summary>Payday and money to keep back</summary><p><b>Money landed?</b> Log your Salary on the day it arrives, here or with + Add. The count starts again from that day.</p>${wait||near?'':btn('paid','I’ve been paid')}<label class="f">Next payday, if it has moved this time<input id="pnx" type="date" min="${back(s.t,-1)}" value="${s.pay}"></label>${btn('movePay','Move this one payday')}<p><b>Your usual payday</b></p><label class="f">How often are you paid?<select id="pe">${opts(PAYS,S.pay.every)}</select></label><label class="f" id="pdl"${S.pay.every==='month'?'':h` hidden`}>Day of the month<input id="pd" type="number" inputmode="numeric" min="1" max="31" value="${S.pay.day}"></label><label class="f" id="pnl"${['week','2week'].includes(S.pay.every)?'':h` hidden`}>A date you were or will be paid<input id="pn" type="date" value="${S.pay.date||s.t}"></label><label class="f">Always keep back (optional)</label><div class="row">${money('pk','Such as 50',S.pay.keep||'')}${curSel('pkc',S.pay.cur)}</div>${btn('setPay','Save')}</details></div>`}
 function billsCard(){
   const s=safe(),to=[s.pay,back(s.t,-31)].sort().pop(),all=due(to),A=all.filter(x=>x.date<s.pay),B=all.filter(x=>x.date>=s.pay),C=S.bills.filter(b=>b.next>=to).map(b=>({...b,bill:b.id,first:true,type:'exp',date:b.next})).sort((x,y)=>x.date.localeCompare(y.date));
   const when=x=>{const n=gapDays(s.t,x.date);return n<0?`${-n} day${n===-1?'':'s'} late`:n===0?'due today':n===1?'due tomorrow':`due ${dfmt(x.date,{day:'numeric',month:'short',year:n>300?'numeric':undefined})}`};
   const row=x=>h`<div class="li bill">${icon(x.cat)}${x.bill?h`<button class="g" data-act="billEdit" data-i="${x.bill}"><span><b>${x.name}</b><br><span class="m ${x.date<s.t?'neg':''}">${when(x)}</span></span></button>`:h`<span class="g"><b>${x.name}</b><br><span class="m">${sday(x.date)}, logs itself</span></span>`}<span class="amt">${x.type==='exp'?'−':'+'}${fc(x.amt,x.cur)}</span>${x.first?btn('billPay','Paid','fit',x.bill):''}</div>`;
   return h`<div class="card${s.short?' warn':''}" id="bills"><h2>${svg('calendar-clock')}Bills coming up</h2>
-${s.short?h`<p><b class="neg">Your cash will run ${f(s.short.by)} short</b> when ${s.short.name} falls due on ${sday(s.short.date)}. Cut back, delay something or bring money in before then.</p>`:A.some(x=>x.type==='exp')?h`<p>Your cash covers everything due before ${S.pay.every==='vary'?'the month ends':'payday'}.</p>`:''}
-${A.length?h`<div class="dayh">${S.pay.every==='vary'?'This month':`Before payday, ${sday(s.pay)}`}</div>${A.map(row)}`:''}${B.length?h`<div class="dayh">After that</div>${B.map(row)}`:''}
+${s.short?h`<p><b class="neg">Your cash will run ${f(s.short.by)} short</b> when ${s.short.name} falls due on ${sday(s.short.date)}. Cut back, delay something or bring money in before then.</p>`:A.some(x=>x.type==='exp')?h`<p>Your cash covers everything due before ${S.pay.every==='vary'&&!(S.pay.next>s.t)?'the month ends':'payday'}.</p>`:''}
+${A.length?h`<div class="dayh">${S.pay.every==='vary'&&!(S.pay.next>s.t)?'This month':`Before payday, ${sday(s.pay)}`}</div>${A.map(row)}`:''}${B.length?h`<div class="dayh">After that</div>${B.map(row)}`:''}
 ${C.length?h`<details id="later"><summary>Later bills (${C.length})</summary>${C.map(row)}</details>`:''}
 ${all.length||C.length?'':h`<p>Add rent, light bill, subscriptions, school fees or susu. The app then holds that money back, so you do not spend it by mistake.</p>`}
 ${btn('billNew','Add a bill',all.length?'':'pri')}</div>`}
@@ -466,7 +475,7 @@ let tt;function toast(m,back){$('toast').innerHTML=h`<span>${m}</span>${back?btn
 const grown=()=>{const n=streak()+1;return{7:'Seven days faithful. Well done.',14:'Two weeks tended. Keep sowing.',30:'Thirty days faithful. A full field.',100:'One hundred days. Well done.'}[n]||(n>1?`Your field grew. ${n} days in a row.`:'Your field grew.')};
 /* ---------- entry sheet ---------- */
 function sheet(e,preset={},pay=null){
-  paying=pay;  editId=e?.id||null;const x=e||{type:'exp',cat:quickCats()[0],cur:S.disp,date:mon===thisMon()?td():mon+'-01',rate:S.rate,...preset};
+  paying=pay;payPre=!!preset.payday;  editId=e?.id||null;const x=e||{type:'exp',cat:quickCats()[0],cur:S.disp,date:mon===thisMon()?td():mon+'-01',rate:S.rate,...preset};
   $('sheet').innerHTML=h`<form id="ef"><div class="split"><h2>${pay?'Log this bill as paid':e?'Edit entry':'New entry'}</h2>${btn('close','×','x')}</div>
 <fieldset class="seg" aria-label="Type">${[['exp','Expense'],['inc','Income'],['wd','Take out']].map(([v,l])=>h`<label><input type="radio" name="ty" value="${v}"${x.type===v?h` checked`:''}>${l}</label>`)}</fieldset>
 <div class="row amtrow"><input id="a" type="number" inputmode="decimal" step="0.01" min="0.01" required placeholder="0.00" aria-label="Amount" value="${x.amt||''}">${curSel('c',x.cur)}</div>
@@ -478,9 +487,10 @@ function sheet(e,preset={},pay=null){
 <label class="f">Note<input id="nt" maxlength="200" placeholder="Optional" value="${x.note||''}"></label>
 <label class="f">Date<input id="dt" type="date" required value="${x.date}"></label>
 <details><summary class="m">Exchange rate for this entry</summary><label class="f">Cedis per pound<input id="er" type="number" inputmode="decimal" step="any" min="0" value="${x.rate}"></label></details>
+<label class="chk" id="pyl"><input id="py" type="checkbox"${x.payday?h` checked`:''}>My pay has landed. Start counting to the next payday.</label>
 ${e||pay?'':h`<label class="chk"><input id="rpt" type="checkbox">Repeat every month</label>`}
 <button class="pri">${pay?'Mark as paid':e?'Save changes':'Add entry'}</button></form>`;
-  picked={exp:quickCats()[0],inc:incCats().sort(usage(isInc))[0]};if(x.type!=='wd')picked[x.type]=x.cat;pPick={exp:lastPlace('exp'),inc:lastPlace('inc'),wd:lastPlace('wd')};if(e)pPick[x.type]=x.place||'';if(preset.place)pPick.exp=preset.place;
+  picked={exp:quickCats()[0],inc:incCats().sort(usage(isInc))[0]};if(x.type!=='wd')picked[x.type]=x.cat;pPick={exp:lastPlace('exp'),inc:lastPlace('inc'),wd:lastPlace('wd')};if(e)pPick[x.type]=x.place||'';if(preset.place)pPick[x.type]=preset.place;
   sheetType();$('sheet').showModal();if(!x.amt)$('a').focus();
 }
 const incCats=()=>[...new Set([...INC,...S.incCats,...S.tx.filter(isInc).map(t=>t.cat)])];
@@ -490,24 +500,25 @@ const catGrid=(k,sel)=>h`${sheetCats(k,sel).map(c=>h`<label><input type="radio" 
 /* Adds a category, or finds the one already there under that name. Returns the name to use. */
 function makeCat(n,k='exp'){const list=k==='inc'?incCats():allCats(),own=k==='inc'?S.incCats:S.cats;n=n.trim().replace(/\s+/g,' ');if(!n)return toast('Enter a name');if(n==='__proto__'||k==='exp'&&n.toLowerCase()==='income')return toast('Choose a different name');
   const had=list.find(x=>x.toLowerCase()===n.toLowerCase());if(!had)own.push(n);return{name:had||n,had:!!had}}
-let picked={},pPick={},billId=null,paying=null;
+let picked={},pPick={},billId=null,paying=null,payPre=false;
 const placeChips=(type,sel)=>h`<legend>${{exp:'Where is it paid from?',inc:'Where did it go?',wd:'Where are you putting it?'}[type]}</legend>${[...places().filter(p=>type==='inc'||p[0]!=='tbill'),['','Not sure','circle-help',185]].map(([id,n,i,u])=>h`<label><input type="radio" name="pl" value="${id}"${id===sel?h` checked`:''}>${tile(i,u)}<span>${n}</span></label>`)}${type==='inc'?h`<p id="tbn" hidden>This counts as income and goes straight to your investments, so it will not show as cash.</p>`:''}`;
 const sheetType=()=>{const t=document.querySelector('[name=ty]:checked').value,was=$('ct').dataset.k,now=document.querySelector('[name=ct]:checked')?.value;if(was&&now)picked[was]=now;
   if(t!=='wd'&&was!==t){$('ct').dataset.k=t;$('ct').innerHTML=catGrid(t,picked[t])}$('ct').hidden=t==='wd';
-  const pw0=$('pl').dataset.k,pn=document.querySelector('[name=pl]:checked');if(pw0&&pn)pPick[pw0]=pn.value;if(pw0!==t){$('pl').dataset.k=t;const v=pPick[t]||'';$('pl').innerHTML=placeChips(t,placeOf(v)&&(t==='inc'||v!=='tbill')?v:'')}if($('tbn'))$('tbn').hidden=document.querySelector('[name=pl]:checked')?.value!=='tbill';$('srl').hidden=t!=='wd';$('gll').hidden=!(t==='wd'&&val('src')==='Savings'||t==='exp'&&document.querySelector('[name=ct]:checked')?.value==='Savings');$('wpl').hidden=t!=='wd'};
+  const pw0=$('pl').dataset.k,pn=document.querySelector('[name=pl]:checked');if(pw0&&pn)pPick[pw0]=pn.value;if(pw0!==t){$('pl').dataset.k=t;const v=pPick[t]||'';$('pl').innerHTML=placeChips(t,placeOf(v)&&(t==='inc'||v!=='tbill')?v:'')}if($('tbn'))$('tbn').hidden=document.querySelector('[name=pl]:checked')?.value!=='tbill';$('pyl').hidden=t!=='inc';if(!editId&&!$('py').dataset.set)$('py').checked=t==='inc'&&(payPre||document.querySelector('[name=ct]:checked')?.value==='Salary');$('srl').hidden=t!=='wd';$('gll').hidden=!(t==='wd'&&val('src')==='Savings'||t==='exp'&&document.querySelector('[name=ct]:checked')?.value==='Savings');$('wpl').hidden=t!=='wd'};
 function closeSheet(){editId=billId=paying=null;$('sheet').close();$('sheet').innerHTML=''}
 function saveEntry(){
   const amt=num('a');if(!(amt>0))return toast('Enter an amount above zero');
   const type=document.querySelector('[name=ty]:checked').value,rt=parseFloat(val('er')),date=val('dt');if(!/^\d{4}-\d\d-\d\d$/.test(date))return toast('Choose a date');
-  const o={type,amt,cur:val('c'),rate:rt>0?rt:S.rate,cat:type==='wd'?val('src'):document.querySelector('[name=ct]:checked')?.value||(type==='inc'?'Income':'Other'),purpose:type==='wd'?val('wp'):'',note:val('nt').trim(),date,goalId:$('gll').hidden?undefined:val('gol')||undefined,place:document.querySelector('[name=pl]:checked')?.value||undefined};
+  const o={type,amt,cur:val('c'),rate:rt>0?rt:S.rate,cat:type==='wd'?val('src'):document.querySelector('[name=ct]:checked')?.value||(type==='inc'?'Income':'Other'),purpose:type==='wd'?val('wp'):'',note:val('nt').trim(),date,goalId:$('gll').hidden?undefined:val('gol')||undefined,place:document.querySelector('[name=pl]:checked')?.value||undefined,payday:type==='inc'&&$('py').checked||undefined};
   const pb=type==='exp'&&paying,e=editId&&S.tx.find(t=>t.id===editId),again=$('rpt')?.checked,was=!!editId;
   if(was&&!e){closeSheet();return toast('That entry was removed in another tab')}
   const g=goalOf(o);if(g&&type==='wd'){const held=g.saved+(e&&e.goalId===g.id&&isWd(e)?inCur(e,g.cur):0);if(inCur(o,g.cur)>held+.005)return toast(`${g.name} holds ${fc(held,g.cur)}`)}
   closeSheet();mon=date.slice(0,7);const fresh=!e&&!tended().has(td());if(fresh){grew=true;if(tab==='ov'){mon=thisMon();scrollTo(0,0)}}
   undoable(e?'Changes saved':fresh?grown():pb?'Paid':'Entry added',()=>{
+    if(o.payday&&!e?.payday)S.pay.next='';
     if(!e&&!S.days.includes(td()))S.days.push(td());
     if(e){debtShift(e,1);goalShift(e,-1);if(e.debtId&&(o.type!=='exp'||o.cat!=='Debt'||o.cur!==e.cur))delete e.debtId;Object.assign(e,o);debtShift(e,-1);goalShift(e,1)}
-    else{const t={id:uid(),...o},bl=pb&&S.bills.find(x=>x.id===pb.id&&x.next===pb.due);if(bl){t.billId=bl.id;t.billDue=bl.next;bl.next=billAfter(bl,bl.next)}S.tx.push(t);goalShift(t,1);if(again){const r={id:uid(),type:o.type,amt,cur:o.cur,cat:o.cat,note:o.note,purpose:o.purpose,day:+date.slice(8),last:date.slice(0,7),goalId:o.goalId,place:o.place};t.rid=r.id;S.rec.push(r);genRec()}}
+    else{const t={id:uid(),...o},bl=pb&&S.bills.find(x=>x.id===pb.id&&x.next===pb.due);if(bl){t.billId=bl.id;t.billDue=bl.next;bl.next=billAfter(bl,bl.next)}S.tx.push(t);goalShift(t,1);if(again){const r={id:uid(),type:o.type,amt,cur:o.cur,cat:o.cat,note:o.note,purpose:o.purpose,day:+date.slice(8),last:date.slice(0,7),goalId:o.goalId,place:o.place,payday:o.payday};t.rid=r.id;S.rec.push(r);genRec()}}
   });
 }
 
@@ -613,8 +624,11 @@ const ACT={
   delPlace(i){undoable('Place removed. Its money is now “Not sorted yet”.',()=>{S.places=S.places.filter(p=>p.id!==i)})},
   billNew(){billSheet()},billEdit(i){const b=S.bills.find(x=>x.id===i);if(b)billSheet(b)},billDel(i){closeSheet();drop('bills',i,'Bill deleted')},
   billPay(i){const b=S.bills.find(x=>x.id===i);if(b?.next)sheet(null,{cat:b.cat,amt:b.amt,cur:b.cur,note:b.name,date:td(),place:b.place},{id:b.id,due:b.next})},
+  paid(){const l=[...S.tx].filter(isInc).sort((a,b)=>b.date.localeCompare(a.date)),x=l.find(t=>t.payday)||l.find(t=>t.cat==='Salary');sheet(null,{type:'inc',cat:x?.cat||'Salary',amt:x?.amt,cur:x?.cur||S.disp,place:x?.place,date:td(),payday:true})},
+  payMoved(){$('payd').open=true;$('pnx').scrollIntoView({block:'center'});$('pnx').focus({preventScroll:true})},
+  movePay(){const d=val('pnx'),t=td();if(!/^20\d\d-\d\d-\d\d$/.test(d)||d<=t)return toast('Choose a date after today');if(gapDays(t,d)>92)return toast('Choose a date within three months');undoable(`Next payday is ${lday(d)}`,()=>{S.pay.next=d})},
   setPay(){const every=val('pe'),day=Math.round(num('pd')),date=val('pn'),k=num('pk');if(every==='month'&&!(day>=1&&day<=31))return toast('Choose a day from 1 to 31');if(['week','2week'].includes(every)&&!/^20\d\d-\d\d-\d\d$/.test(date))return toast('Choose a date');
-    undoable('Payday saved',()=>{S.pay={every,day:day>=1&&day<=31?day:S.pay.day,date:['week','2week'].includes(every)?date:'',keep:k>0?k:0,cur:val('pkc')}})},
+    undoable('Payday saved',()=>{S.pay={every,day:day>=1&&day<=31?day:S.pay.day,date:['week','2week'].includes(every)?date:'',next:'',keep:k>0?k:0,cur:val('pkc')}})},
   trend(k){if(TREND[k]){trend=k;render()}},
   rvDone(){const l=checkPlan(),t=td();tab='ov';mon=thisMon();grew=!tended().has(t);undoable(l.length?'Review done. Your balances now match.':'Review done. Well tended.',()=>{
     for(const x of l)if(x.kind==='move')S.moves.push({id:uid(),date:t,amt:x.k,cur:S.disp,rate:S.rate,from:x.into?'':x.p[0],to:x.into?x.p[0]:''});
@@ -656,7 +670,7 @@ document.addEventListener('click',async e=>{if(e.target.id==='sheet')return clos
 document.addEventListener('submit',async e=>{e.preventDefault();if(e.target.id==='ef'){if(stale())try{await sync()}catch{return location.reload()}return saveEntry()}if(e.target.id==='bf'){if(stale())try{await sync()}catch{return location.reload()}return saveBill()}const b=e.submitter;if(b?.disabled)return;if(b)b.disabled=true;try{await FORMS[e.target.dataset.f]?.(e.target)}finally{if(b)b.disabled=false}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='ncs'){e.preventDefault();ACT.saveCat()}});
 document.addEventListener('input',e=>{if(e.target.id==='qs'){query=e.target.value;$('list').innerHTML=entryList()}if(e.target.classList.contains('rvi'))$('rvp').innerHTML=planText()});
-document.addEventListener('change',e=>{const t=e.target;if(t.id==='pe'){$('pdl').hidden=t.value!=='month';$('pnl').hidden=!['week','2week'].includes(t.value)}if(t.id.startsWith('rvc-'))$('rvp').innerHTML=planText();if(t.name==='ty'||t.name==='ct'||t.name==='pl'||t.id==='src')sheetType();if(t.id==='kd'){kind=t.value;$('list').innerHTML=entryList()}if(t.id==='bps')$('bp').type=t.checked?'text':'password';if(t.id==='sty')$('swp').hidden=t.value!=='w';if(t.id==='la'){S.lockAfter=+t.value;save();toast('Saved')}});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='py')t.dataset.set=1;if(t.id==='pe'){$('pdl').hidden=t.value!=='month';$('pnl').hidden=!['week','2week'].includes(t.value)}if(t.id.startsWith('rvc-'))$('rvp').innerHTML=planText();if(t.name==='ty'||t.name==='ct'||t.name==='pl'||t.id==='src')sheetType();if(t.id==='kd'){kind=t.value;$('list').innerHTML=entryList()}if(t.id==='bps')$('bp').type=t.checked?'text':'password';if(t.id==='sty')$('swp').hidden=t.value!=='w';if(t.id==='la'){S.lockAfter=+t.value;save();toast('Saved')}});
 $('sheet').addEventListener('cancel',e=>{e.preventDefault();closeSheet()});
 
 let hidAt=0,pickUntil=0,active=Date.now();
