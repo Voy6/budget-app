@@ -103,7 +103,7 @@ function normalise(d){
   for(const x of arr(d.debts))if(x&&n(x.orig)>0)s.debts.push({id:id(x.id),name:str(x.name)||'Debt',orig:n(x.orig),bal:Math.min(n(x.orig),Math.max(0,n(x.bal))),cur:cur(x.cur)});
   for(const[m,t]of Object.entries(d.notes||{}))if(month(m)&&str(t))s.notes[m]=str(t,20000);
   for(const k of['cats','incCats'])s[k]=[...new Set(arr(d[k]).map(c=>str(c,40).trim()).filter(Boolean))];
-  if(d.open&&Number.isFinite(Number(d.open.amt)))s.open={amt:n(d.open.amt),cur:cur(d.open.cur),rate:rate(d.open.rate)};
+  if(d.open&&Number.isFinite(Number(d.open.amt))){s.open={amt:n(d.open.amt),cur:cur(d.open.cur),rate:rate(d.open.rate),by:[]};for(const x of arr(d.open.by))if(x&&ref(x.id)&&n(x.amt)&&!s.open.by.some(y=>y.id===x.id))s.open.by.push({id:x.id,amt:n(x.amt),cur:cur(x.cur)})}
   if(d.invVal&&n(d.invVal.amt)>=0)s.invVal={amt:n(d.invVal.amt),base:n(d.invVal.base),cur:cur(d.invVal.cur),date:date(d.invVal.date)||td()};
   s.storeMode=['add','ignore'].includes(d.storeMode)?d.storeMode:'';
   s.lockAfter=[0,60,300].includes(d.lockAfter)?d.lockAfter:60;
@@ -170,14 +170,21 @@ const isSav=t=>t.type==='exp'&&t.cat==='Savings',toBill=t=>t.type==='inc'&&t.pla
 const invNet=c=>r2(S.tx.reduce((a,t)=>a+(isInv(t)?1:isInvOut(t)?-1:0)*(isInv(t)||isInvOut(t)?inCur(t,c):0),0));
 const invWorth=()=>S.invVal?r2(Math.max(0,S.invVal.amt+invNet(S.invVal.cur)-S.invVal.base)):null;
 const storeOn=()=>S.storeMode==='add'?S.store:[];
-const cashTo=(m,incl)=>{const t=S.tx.filter(x=>incl?x.date.slice(0,7)<=m:x.date.slice(0,7)<m);return r2((S.open?tv(S.open):0)+sm(t.filter(x=>x.type!=='exp'&&!toBill(x)))-sm(t.filter(x=>x.type==='exp')))};
+/* The starting balance: an amount for each place, plus any amount with no place (open.amt). */
+const openBy=()=>(S.open?.by||[]).map(x=>({...x,rate:S.open.rate})),openAll=()=>S.open?tv(S.open)+openBy().reduce((a,x)=>a+tv(x),0):0;
+const cashTo=(m,incl)=>{const t=S.tx.filter(x=>incl?x.date.slice(0,7)<=m:x.date.slice(0,7)<m);return r2(openAll()+sm(t.filter(x=>x.type!=='exp'&&!toBill(x)))-sm(t.filter(x=>x.type==='exp')))};
 /* Cash in each place at the end of a month. '' holds whatever has no place yet, so the places always add up to the cash balance. */
 const places=()=>[...PLACES,...S.places.map(p=>[p.id,p.name,'wallet',80])];
 const placeOf=id=>places().find(p=>p[0]===id);
-function byPlace(m,to){const o=new Map([['',S.open?tv(S.open):0]]),add=(id,a)=>{id=id!=='tbill'&&placeOf(id)?id:'';o.set(id,(o.get(id)||0)+a)};
+function byPlace(m,to){const o=new Map([['',S.open?tv(S.open):0]]),add=(id,a)=>{id=id!=='tbill'&&placeOf(id)?id:'';o.set(id,(o.get(id)||0)+a)};for(const x of openBy())add(x.id,tv(x));
   for(const t of S.tx)if(t.date.slice(0,7)<=m&&!toBill(t)&&!(to&&t.date>to))add(t.place,t.type==='exp'?-tv(t):tv(t));
   for(const x of S.moves)if(x.date.slice(0,7)<=m){add(x.from,-tv(x));add(x.to,tv(x))}
   return new Map([...o].map(([k,v])=>[k,r2(v)]))}
+/* Money sorted by hand out of "Not sorted yet" may be the same money the starting balance now places. Take back only what was sorted beyond what was there. */
+function trimMoves(){const out=S.moves.filter(x=>!x.from||x.from!=='tbill'&&!placeOf(x.from)),un=byPlace('9999-12').get('')||0;if(!out.length)return;
+  const keep=S.moves;S.moves=[];const base=byPlace('9999-12').get('')||0;S.moves=keep;let cut=r2(Math.min(0,base)-un);if(cut<=0)return;
+  const own=new Set((S.open?.by||[]).map(x=>x.id));for(const x of out.reverse().sort((a,b)=>own.has(b.to)-own.has(a.to))){if(cut<=0)break;const v=tv(x),k=Math.min(cut,v);x.amt=k>=v-.005?0:r2(x.amt*(1-k/v));cut=r2(cut-k)}
+  S.moves=S.moves.filter(x=>x.amt>0)}
 const lastPlace=type=>{const t=S.tx.findLast(x=>x.type===type&&x.place&&placeOf(x.place));return t?t.place:''};
 const pot=m=>{const t=S.tx.filter(x=>x.date.slice(0,7)<=m);return r2(sm(t.filter(isSav))-sm(t.filter(isWd))+sm(storeOn().filter(x=>x.date.slice(0,7)<=m)))};
 function byCat(m,test){const o=new Map();for(const t of inMon(m))if(test(t))o.set(t.cat,(o.get(t.cat)||0)+tv(t));return o}
@@ -207,7 +214,7 @@ function due(before){const o=[];
 /* What can go today: cash in hand, less everything due before payday and the amount kept back, shared over the days left. */
 const PLANNED=new Set(['Bills','Debt','Tithe','Offerings','Giving','Seed']);
 function safe(){
-  const t=td(),pay=nextPay(),days=gapDays(t,pay),held=due(pay),past=S.tx.filter(x=>x.date<=t&&!toBill(x)),cash=r2((S.open?tv(S.open):0)+sm(past.filter(x=>x.type!=='exp'))-sm(past.filter(x=>x.type==='exp')));
+  const t=td(),pay=nextPay(),days=gapDays(t,pay),held=due(pay),past=S.tx.filter(x=>x.date<=t&&!toBill(x)),cash=r2(openAll()+sm(past.filter(x=>x.type!=='exp'))-sm(past.filter(x=>x.type==='exp')));
   const bills=sm(held.filter(x=>x.type==='exp')),later=S.tx.filter(x=>x.type==='exp'&&x.date>t&&x.date<pay),plan=sm(later),keep=r2(cv(S.pay.keep,S.pay.cur)),left=r2(cash-bills-plan-keep);
   const spent=sm(S.tx.filter(x=>x.date===t&&isLiv(x)&&!x.billId&&!x.rid&&!PLANNED.has(x.cat))),today=r2((left+spent)/days-spent);
   let bal=cash,short=null;for(const x of[...held,...later.map(x=>({...x,name:x.note||x.cat}))].sort((a,b)=>a.date.localeCompare(b.date))){if(x.type==='exp')bal-=tv(x);else if(!toBill(x))bal+=tv(x);if(bal<-.005&&x.type==='exp'&&!short)short={name:x.name,date:x.date,by:r2(-bal)}}
@@ -387,7 +394,9 @@ ${ins.length?h`<div class="card"><h2>Where it came from</h2>${ins.map(([c,a])=>h
 ${trendCard()}
 ${verse()}
 <div class="card"><h2>Exchange rate</h2><div class="row"><span class="fit">£1 =</span><input id="rt" type="number" inputmode="decimal" step="0.01" min="0" value="${S.rate}" aria-label="Cedis per pound"><span class="fit">₵</span>${btn('rate','Save','fit')}</div><p>Used for new entries, budgets, goals and debts. Entries already logged keep the rate they were saved with.</p></div>
-<div class="card"><h2>Starting balance</h2><p>Cash you already had before your first entry here. It carries forward into every month.</p><div class="row">${h`<input id="ob" type="number" inputmode="decimal" step="0.01" placeholder="Amount" aria-label="Starting balance" value="${S.open?S.open.amt:''}">`}${curSel('obc',S.open?.cur)}${btn('open','Save','fit')}</div></div>`}
+<div class="card" id="start"><h2>${svg('wallet')}Starting balance</h2><p>What you already had in each place before your first entry here. It carries forward into every month.</p>
+${[...places().filter(p=>p[0]!=='tbill'),['','Not sure where','circle-help',185]].map(([id,n,i,u])=>{const x=id?S.open?.by.find(y=>y.id===id):S.open?.amt?S.open:null,k=id?'ob-'+id:'ob';return h`<div><div class="split"><b>${tile(i,u)}${n}</b></div><div class="row"><input id="${k}" type="number" inputmode="decimal" step="0.01" placeholder="Amount" aria-label="Starting balance, ${n}" value="${x?x.amt:''}">${curSel(id?'obc-'+id:'obc',x?.cur)}</div></div>`})}
+${S.open?h`<dl><div class="sum"><dt>Total at the start</dt><dd>${f(openAll())}</dd></div></dl>`:''}${btn('open','Save starting balance','pri')}<p>To correct what is in a place today, use “Set a balance” under Where your cash is.</p></div>`}
 
 function entryList(){
   const s=query.trim().toLowerCase(),base=s?S.tx:inMon();
@@ -612,7 +621,8 @@ const ACT={
   delTx(i){const t=S.tx.find(x=>x.id===i);undoable('Entry deleted',()=>{const bl=t.billId&&S.bills.find(x=>x.id===t.billId);if(bl&&t.billDue&&billAfter(bl,t.billDue)===bl.next)bl.next=t.billDue;debtShift(t,1);goalShift(t,-1);S.tx=S.tx.filter(x=>x!==t)})},
   delRec(i){drop('rec',i,'It will no longer repeat')},undo(){$('toast').hidden=true;const u=undo;undo=null;u?.()},
   rate(){const r=parseFloat(val('rt'));if(need(r,'Enter a rate above zero')){S.rate=r;commit(`£1 is now ₵${n2(r)} for new entries`)}},
-  open(){const a=num('ob');S.open=Number.isNaN(a)?null:{amt:a,cur:val('obc'),rate:S.rate};commit('Starting balance saved')},
+  open(){const a=num('ob'),by=places().filter(p=>p[0]!=='tbill').map(p=>({id:p[0],amt:num('ob-'+p[0]),cur:val('obc-'+p[0])})).filter(x=>x.amt);
+    undoable('Starting balance saved',()=>{S.open=!a&&!by.length?null:{amt:a||0,cur:val('obc'),rate:S.rate,by};trimMoves()})},
   setBud(){const a=num('ba');if(need(a)){S.bud[val('bc')]={amt:a,cur:val('bu')};commit('Budget set')}},delBud(c){undoable('Budget removed',()=>delete S.bud[c])},
   addCat(){const c=makeCat(val('nc'));if(c)c.had?toast('That category already exists'):commit(`${c.name} added`)},
   setPlace(){const a=num('spa'),id=val('spl');if(Number.isNaN(a))return toast('Enter how much is there');const diff=r2(cv(a,val('spc'))-(byPlace(thisMon()).get(id)||0));if(!diff)return toast('It already matches');
